@@ -10,7 +10,14 @@ interface SearchBarProps {
 export const SearchBar: React.FC<SearchBarProps> = ({ onSearch, placeholder = 'Search tracks, artists...', initialValue = '' }) => {
   const [value, setValue] = useState(initialValue);
 
+  const [previousValue, setPreviousValue] = useState(initialValue);
+  if (previousValue !== initialValue) {
+    setPreviousValue(initialValue);
+    setValue(initialValue);
+  }
+
   useEffect(() => {
+    if (value.trim() === initialValue) return;
     const handler = setTimeout(() => {
       onSearch(value.trim());
     }, 450);
@@ -18,13 +25,14 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSearch, placeholder = 'S
     return () => {
       clearTimeout(handler);
     };
-  }, [value, onSearch]);
+  }, [value, initialValue, onSearch]);
 
   return (
     <div className="relative w-full max-w-lg">
       <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500" />
       <input
-        type="text"
+        type="text" aria-label="Search songs and artists"
+        maxLength={200}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder={placeholder}
@@ -32,6 +40,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({ onSearch, placeholder = 'S
       />
       {value && (
         <button
+          aria-label="Clear search"
           onClick={() => setValue('')}
           className="absolute right-4 top-1/2 -translate-y-1/2 p-1 hover:bg-neutral-800 rounded-full text-neutral-500 hover:text-neutral-300 transition-colors cursor-pointer"
         >

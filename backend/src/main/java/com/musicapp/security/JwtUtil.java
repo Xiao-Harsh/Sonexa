@@ -1,21 +1,22 @@
 package com.musicapp.security;
 
 import io.jsonwebtoken.*;
-import io.jsonwebtoken.io.Decoders;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.security.Key;
+import javax.crypto.SecretKey;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.Function;
 
 @Component
 public class JwtUtil {
 
-    private final Key signingKey;
+    private final SecretKey signingKey;
+    private final JwtParser parser;
     private final long accessExpiration;
     private final long refreshExpiration;
 
@@ -26,70 +27,57 @@ public class JwtUtil {
         
         byte[] keyBytes;
         try {
-            keyBytes = Decoders.BASE64.decode(secret);
+            keyBytes = Base64.getDecoder().decode(secret);
             if (keyBytes.length < 32) {
-                keyBytes = secret.getBytes();
+                keyBytes = secret.getBytes(StandardCharsets.UTF_8);
             }
         } catch (IllegalArgumentException e) {
-            keyBytes = secret.getBytes();
+            keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         }
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
+        this.parser = Jwts.parser().verifyWith(signingKey).build();
         this.accessExpiration = accessExpiration;
         this.refreshExpiration = refreshExpiration;
     }
 
-    public String extractEmail(String token) {
-        return extractClaim(token, Claims::getSubject);
+    public String accessSubject(String token) {
+        return subject(token, "access");
     }
 
-    public Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
+    public String refreshSubject(String token) {
+        return subject(token, "refresh");
     }
 
-    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
-        return claimsResolver.apply(claims);
-    }
-
-    private Claims extractAllClaims(String token) {
-        return Jwts.parserBuilder()
-                .setSigningKey(signingKey)
-                .build()
-                .parseClaimsJws(token)
-                .getBody();
-    }
-
-    public Boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
+    private String subject(String token, String expectedType) {
+        if (token == null || token.isBlank()) return null;
+        try {
+            Claims claims = parser.parseSignedClaims(token).getPayload();
+            if (!expectedType.equals(claims.get("type")) || claims.getExpiration() == null) return null;
+            return claims.getSubject();
+        } catch (JwtException | IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     public String generateAccessToken(String email, Long userId, String username) {
         Map<String, Object> claims = new HashMap<>();
+        claims.put("type", "access");
         claims.put("userId", userId);
         claims.put("username", username);
         return createToken(claims, email, accessExpiration);
     }
 
     public String generateRefreshToken(String email) {
-        return createToken(new HashMap<>(), email, refreshExpiration);
+        return createToken(Map.of("type", "refresh"), email, refreshExpiration);
     }
 
     private String createToken(Map<String, Object> claims, String subject, long expiration) {
         return Jwts.builder()
-                .setClaims(claims)
-                .setSubject(subject)
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + expiration))
+                .claims(claims)
+                .subject(subject)
+                .issuedAt(new Date(System.currentTimeMillis()))
+                .expiration(new Date(System.currentTimeMillis() + expiration))
                 .signWith(signingKey)
                 .compact();
-    }
-
-    public Boolean validateToken(String token, String email) {
-        try {
-            final String extractedEmail = extractEmail(token);
-            return (extractedEmail.equals(email) && !isTokenExpired(token));
-        } catch (JwtException | IllegalArgumentException e) {
-            return false;
-        }
     }
 }

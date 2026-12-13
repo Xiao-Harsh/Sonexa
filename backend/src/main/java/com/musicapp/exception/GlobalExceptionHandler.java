@@ -54,18 +54,24 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, "Audius network is currently unreachable. Please try again shortly.");
     }
 
-    /**
-     * Handles resource-not-found scenarios thrown as RuntimeException
-     * (e.g. "Playlist not found", "User not found") — returns 404 instead of 500.
-     */
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<Map<String, Object>> handleRuntimeException(RuntimeException ex) {
-        String msg = ex.getMessage();
-        if (msg != null && (msg.contains("not found") || msg.contains("Not found"))) {
-            return buildErrorResponse(HttpStatus.NOT_FOUND, msg);
-        }
-        log.error("Unhandled RuntimeException: {}", msg, ex);
-        return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred");
+    @ExceptionHandler(java.util.NoSuchElementException.class)
+    public ResponseEntity<Map<String, Object>> handleMissingResource() {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, "Resource not found");
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleConflict() {
+        return buildErrorResponse(HttpStatus.CONFLICT, "Unable to save duplicate or invalid data");
+    }
+
+    @ExceptionHandler({
+        org.springframework.web.method.annotation.HandlerMethodValidationException.class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.bind.MissingServletRequestParameterException.class,
+        org.springframework.http.converter.HttpMessageNotReadableException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleInvalidRequest() {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, "Invalid request parameters or body");
     }
 
     @ExceptionHandler(Exception.class)

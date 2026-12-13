@@ -123,6 +123,10 @@ public class AuthControllerTest {
         String refreshToken = jwtUtil.generateRefreshToken(user.getEmail());
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("refreshToken", refreshToken);
 
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/library/favorites")
+                .header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(post("/api/auth/refresh")
                 .cookie(cookie))
                 .andExpect(status().isOk())
@@ -136,6 +140,17 @@ public class AuthControllerTest {
         mockMvc.perform(post("/api/auth/refresh"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void rejectsInvalidRefreshCookies() throws Exception {
+        String access = jwtUtil.generateAccessToken("test@example.com", 1L, "test");
+        for (String token : new String[]{access, "invalid"}) {
+            mockMvc.perform(post("/api/auth/refresh")
+                    .cookie(new jakarta.servlet.http.Cookie("refreshToken", token)))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.message").value("Invalid or expired refresh token"));
+        }
     }
 
     @Test

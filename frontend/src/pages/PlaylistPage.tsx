@@ -1,33 +1,37 @@
-import React, { useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useSiteNavigate, useSiteBack } from '../hooks/useSiteNavigate';
+import React, { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { useLibraryStore, mapDbTrackToTrack } from '../store/libraryStore';
-import { usePlayerStore } from '../store/playerStore';
+import { TrackRow } from '../components/music/TrackRow';
+import { PlayActions } from '../components/music/TrackActions';
+import { PlaylistCover, Rename } from '../components/music/PlaylistTools';
 import { formatDuration } from '../utils/formatDuration';
-import { Loader2, Play, Trash2, ArrowLeft, Clock, Music } from 'lucide-react';
+import { Loader2, ArrowUp, ArrowDown, Trash2, ArrowLeft, Music } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { EmptyState } from '../components/ui/EmptyState';
 
 export const PlaylistPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const { currentPlaylist, isLoading, fetchPlaylistDetails, removeTrackFromPlaylist } = useLibraryStore();
-  const { setQueue, playTrack } = usePlayerStore();
+  const navigate = useSiteNavigate();
+  const { undoRemoval, currentPlaylist: loadedPlaylist, pendingRequests, fetchPlaylistDetails, removeTrackFromPlaylist, reorderPlaylist } = useLibraryStore();
+  const [filter, setFilter] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const currentPlaylist = loadedPlaylist?.id === Number(id) ? loadedPlaylist : null;
+  const [requestedId, setRequestedId] = useState<string>();
+
 
   useEffect(() => {
-    if (id) {
-      fetchPlaylistDetails(Number(id));
-    }
+    const controller = new AbortController();
+    if (id) void fetchPlaylistDetails(Number(id), controller.signal).then(() => {
+      if (!controller.signal.aborted) setRequestedId(id);
+    });
+    return () => controller.abort();
   }, [id, fetchPlaylistDetails]);
 
-  const handleBack = () => {
-    if (window.history.state && window.history.state.idx > 0) {
-      navigate(-1);
-    } else {
-      navigate('/library');
-    }
-  };
+  const handleBack = useSiteBack('/library?tab=playlists');
 
-  if (isLoading && !currentPlaylist) {
+  if ((requestedId !== id || pendingRequests > 0) && !currentPlaylist) {
     return (
       <div className="flex flex-col items-center justify-center py-32 text-neutral-500 gap-3">
         <Loader2 className="w-8 h-8 text-white animate-spin" />
@@ -53,16 +57,19 @@ export const PlaylistPage: React.FC = () => {
 
   const tracks = (currentPlaylist.tracks || []).map(mapDbTrackToTrack);
 
-  const handlePlayPlaylist = () => {
-    if (tracks.length === 0) return;
-    setQueue(tracks);
-    playTrack(tracks[0]);
-  };
-
-  const handlePlayTrack = (idx: number) => {
-    setQueue(tracks);
-    playTrack(tracks[idx]);
-  };
+  const visible = tracks.filter(track => (track.title + ' ' + track.user.name).toLowerCase().includes(filter.trim().toLowerCase()));
+  const total = tracks.reduce((sum, track) => sum + track.duration, 0);
+  const date = new Date(currentPlaylist.createdAt);
+  const playlistId = currentPlaylist.id;
+  const indices = new Map(tracks.map((track, index) => [track.id, index]));
+  async function move(index: number, direction: number) {
+    if (saving) return;
+    const ids = tracks.map(track => track.id);
+    ids.splice(index + direction, 0, ...ids.splice(index, 1));
+    setSaving(true);
+    await reorderPlaylist(playlistId, ids);
+    setSaving(false);
+  }
 
   return (
     <motion.div
@@ -83,14 +90,14 @@ export const PlaylistPage: React.FC = () => {
         </button>
 
         <div className="w-24 h-24 sm:w-32 sm:h-32 bg-[#141414] border border-white/10 rounded-xl sm:rounded-2xl flex items-center justify-center shadow-lg shrink-0">
-          <Music className="w-8 h-8 sm:w-10 sm:h-10 text-neutral-400" />
+          <PlaylistCover playlist={currentPlaylist} />
         </div>
 
-        <div className="space-y-1.5 sm:space-y-2 flex-1 min-w-0">
+        <div className="space-y-1.5 sm:space-y-2 flex-1 min-w-0 max-w-full">
           {/* Directory Breadcrumb */}
           <div className="flex items-center justify-center sm:justify-start gap-1.5 text-[11px] font-semibold text-neutral-400">
             <button
-              onClick={() => navigate('/library')}
+              onClick={() => navigate('/library?tab=playlists')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               Library
@@ -105,102 +112,29 @@ export const PlaylistPage: React.FC = () => {
             {currentPlaylist.name}
           </h1>
           <p className="text-neutral-500 text-xs font-medium">
-            {tracks.length} tracks &bull; Created recently
+            {tracks.length} tracks · {formatDuration(total)} {Number.isFinite(date.getTime()) && '· ' + date.toLocaleDateString()}
+            <Rename playlist={currentPlaylist} />
           </p>
         </div>
 
-        {tracks.length > 0 && (
-          <button
-            onClick={handlePlayPlaylist}
-            className="flex items-center justify-center gap-2 px-5 sm:px-6 py-3 sm:py-3.5 bg-white hover:bg-neutral-200 active:scale-95 text-black rounded-full text-xs font-bold tracking-wide shadow-md transition-all cursor-pointer shrink-0 w-full sm:w-auto"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Play Playlist
-          </button>
-        )}
+        {undoRemoval && undoRemoval.playlistId === playlistId &&
+          <button className="pill" onClick={undoRemoval.run}>Undo removal</button>}
+        <PlayActions tracks={visible} />
       </div>
-
       {tracks.length > 0 ? (
-        <div className="overflow-x-auto -mx-1 sm:mx-0">
-          <table className="w-full text-left border-collapse select-none">
-            <thead>
-              <tr className="text-neutral-500 text-xs font-semibold uppercase tracking-wider border-b border-white/5 pb-3">
-                <th className="py-2.5 sm:py-3 px-2 sm:px-4 w-10 sm:w-12 text-center">#</th>
-                <th className="py-2.5 sm:py-3 px-2 sm:px-4">Title</th>
-                <th className="py-2.5 sm:py-3 px-4 hidden md:table-cell">Artist</th>
-                <th className="py-2.5 sm:py-3 px-2 sm:px-4 w-14 sm:w-16 text-center">
-                  <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 mx-auto" />
-                </th>
-                <th className="py-2.5 sm:py-3 px-1 sm:px-4 w-12 sm:w-16 text-center"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {tracks.map((track, idx) => {
-                const artworkUrl = track.artwork?.["150x150"];
-                return (
-                  <tr
-                    key={track.id + '-' + idx}
-                    className="group hover:bg-[#141414] border-b border-white/5 rounded-lg transition-colors"
-                  >
-                    <td className="py-2.5 sm:py-3 px-2 sm:px-4 text-center text-xs sm:text-sm font-semibold text-neutral-500 relative">
-                      <span className="group-hover:opacity-0">{idx + 1}</span>
-                      <button
-                        onClick={() => handlePlayTrack(idx)}
-                        className="absolute inset-0 m-auto w-7 h-7 opacity-0 group-hover:opacity-100 flex items-center justify-center bg-white text-black rounded-full transition-all cursor-pointer shadow-md"
-                        title="Play Track"
-                      >
-                        <Play className="w-3 h-3 fill-current ml-0.5" />
-                      </button>
-                    </td>
-
-                    <td className="py-2.5 sm:py-3 px-2 sm:px-4 min-w-0">
-                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                        <div className="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-900 border border-white/5 rounded-lg overflow-hidden shrink-0 flex items-center justify-center relative">
-                          <Music className="w-4 h-4 text-neutral-600 absolute inset-0 m-auto" />
-                          {artworkUrl && (
-                            <img
-                              src={artworkUrl}
-                              alt={track.title}
-                              className="object-cover w-full h-full relative z-10"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                              }}
-                            />
-                          )}
-                        </div>
-                        <div className="text-left min-w-0 flex-1 overflow-hidden">
-                          <p className="font-semibold text-xs sm:text-sm text-white truncate group-hover:text-white transition-colors" title={track.title || 'Untitled Track'}>
-                            {track.title || 'Untitled Track'}
-                          </p>
-                          <p className="text-[10px] sm:text-xs text-neutral-400 truncate mt-0.5 md:hidden font-medium">
-                            {track.user?.name || 'Artist'}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="py-2.5 sm:py-3 px-4 text-sm text-neutral-400 hidden md:table-cell truncate">
-                      {track.user?.name || 'Artist'}
-                    </td>
-
-                    <td className="py-2.5 sm:py-3 px-2 sm:px-4 text-center text-xs sm:text-sm text-neutral-500 font-medium">
-                      {formatDuration(track.duration)}
-                    </td>
-
-                    <td className="py-2.5 sm:py-3 px-1 sm:px-4 text-center">
-                      <button
-                        onClick={() => removeTrackFromPlaylist(currentPlaylist.id, track.id)}
-                        className="p-1.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 text-neutral-500 hover:text-rose-400 rounded transition-all cursor-pointer"
-                        title="Remove Track"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div>
+          <input className="field mb-3 w-full max-w-sm" aria-label="Search playlist" placeholder="Find a song or artist"
+            value={filter} onChange={e => setFilter(e.target.value)} />
+          {!visible.length && <p className="text-sm text-neutral-400">No matching songs.</p>}
+          {visible.map(track => {
+            const index = indices.get(track.id)!;
+            return <TrackRow key={track.id} track={track} tracks={visible}>
+              <button className="menu-row" disabled={saving || index === 0} onClick={() => move(index, -1)}><ArrowUp />Move up</button>
+              <button className="menu-row" disabled={saving || index === tracks.length - 1} onClick={() => move(index, 1)}><ArrowDown />Move down</button>
+              <button className="menu-row text-rose-400" disabled={saving}
+                onClick={() => removeTrackFromPlaylist(playlistId, track.id)}><Trash2 />Remove from playlist</button>
+            </TrackRow>;
+          })}
         </div>
       ) : (
         <EmptyState

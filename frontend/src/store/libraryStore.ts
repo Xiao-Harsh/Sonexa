@@ -1,9 +1,10 @@
+import { useAuthStore } from './authStore';
 import { create } from 'zustand';
 import axiosClient from '../api/axiosClient';
 import type { Track } from '../api/musicApi';
-import { useToastStore } from './toastStore';
+import { reportServerFailure } from './toastStore';
 
-export interface PlaylistTrack {
+interface PlaylistTrack {
   id: number;
   audiusTrackId: string;
   title: string;
@@ -21,7 +22,7 @@ export interface Playlist {
   updatedAt: string;
 }
 
-export interface DbTrackPayload {
+interface DbTrackPayload {
   audiusTrackId: string;
   title: string;
   artistName?: string;
@@ -49,23 +50,38 @@ export const mapDbTrackToTrack = (dbTrack: DbTrackPayload): Track => {
   };
 };
 
+function trackPayload(track: Track): DbTrackPayload {
+  return {
+    audiusTrackId: track.id,
+    title: track.title,
+    artistName: track.user?.name || 'Unknown Artist',
+    durationSeconds: track.duration || 0,
+    coverArtUrl: track.artwork?.['1000x1000'] || track.artwork?.['480x480'] ||
+      track.artwork?.['150x150'] || track.user?.artwork?.['150x150'],
+  };
+}
+
 interface LibraryState {
   favorites: Track[];
   playlists: Playlist[];
   currentPlaylist: Playlist | null;
   history: Track[];
-  isLoading: boolean;
+  pendingRequests: number;
+  undoRemoval: { playlistId?: number; run: () => void } | null;
   
   fetchFavorites: () => Promise<void>;
   likeTrack: (track: Track) => Promise<void>;
   unlikeTrack: (trackId: string) => Promise<void>;
   
   fetchPlaylists: () => Promise<void>;
-  createPlaylist: (name: string) => Promise<void>;
-  fetchPlaylistDetails: (id: number) => Promise<Playlist | null>;
+  createPlaylist: (name: string) => Promise<Playlist | null>;
+  renamePlaylist: (id: number, name: string) => Promise<boolean>;
+  reorderPlaylist: (id: number, ids: string[]) => Promise<boolean>;
+  updatePlaylist: (playlist: Playlist) => void;
+  fetchPlaylistDetails: (id: number, signal: AbortSignal) => Promise<Playlist | null>;
   deletePlaylist: (id: number) => Promise<void>;
   
-  addTrackToPlaylist: (playlistId: number, track: Track) => Promise<void>;
+  addTrackToPlaylist: (playlistId: number, track: Track, index?: number) => Promise<boolean>;
   removeTrackFromPlaylist: (playlistId: number, trackId: string) => Promise<void>;
   
   fetchHistory: () => Promise<void>;
@@ -77,10 +93,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   playlists: [],
   currentPlaylist: null,
   history: [],
-  isLoading: false,
+  pendingRequests: 0,
+  undoRemoval: null,
 
   fetchFavorites: async () => {
-    set({ isLoading: true });
+    set(state => ({ pendingRequests: state.pendingRequests + 1 }));
     try {
       const response = await axiosClient.get('/library/favorites');
       if (response.data && response.data.success) {
@@ -89,27 +106,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to load favorites', 'error');
+      reportServerFailure(e);
     } finally {
-      set({ isLoading: false });
+      set(state => ({ pendingRequests: Math.max(0, state.pendingRequests - 1) }));
     }
   },
 
   likeTrack: async (track) => {
     try {
-      const response = await axiosClient.post('/library/favorites', {
-        audiusTrackId: track.id,
-        title: track.title,
-        artistName: track.user.name,
-        durationSeconds: track.duration,
-        coverArtUrl: track.artwork?.["150x150"] || track.user.artwork?.["150x150"],
-      });
+      const response = await axiosClient.post('/library/favorites', trackPayload(track));
       if (response.data && response.data.success) {
-        set({ favorites: [track, ...get().favorites] });
+        set({ favorites: [track, ...get().favorites.filter(t => t.id !== track.id)] });
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to like track', 'error');
+      reportServerFailure(e);
     }
   },
 
@@ -117,16 +128,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     try {
       const response = await axiosClient.delete(`/library/favorites/${trackId}`);
       if (response.data && response.data.success) {
+        const removed = get().favorites.find(t => t.id === trackId);
+        if (removed) set({ undoRemoval: { run: () => {
+          set({ undoRemoval: null });
+          if (!get().favorites.some(t => t.id === trackId)) void get().likeTrack(removed);
+        } } });
         set({ favorites: get().favorites.filter((t) => t.id !== trackId) });
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to unlike track', 'error');
+      reportServerFailure(e);
     }
   },
 
   fetchPlaylists: async () => {
-    set({ isLoading: true });
+    set(state => ({ pendingRequests: state.pendingRequests + 1 }));
     try {
       const response = await axiosClient.get('/library/playlists');
       if (response.data && response.data.success) {
@@ -134,9 +150,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to load playlists', 'error');
+      reportServerFailure(e);
     } finally {
-      set({ isLoading: false });
+      set(state => ({ pendingRequests: Math.max(0, state.pendingRequests - 1) }));
     }
   },
 
@@ -145,18 +161,47 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       const response = await axiosClient.post('/library/playlists', { name });
       if (response.data && response.data.success) {
         set({ playlists: [response.data.data, ...get().playlists] });
-        useToastStore.getState().showToast('Playlist created successfully', 'success');
+        return response.data.data;
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to create playlist', 'error');
+      reportServerFailure(e);
+    }
+    return null;
+  },
+
+  updatePlaylist: playlist => set(state => ({
+    playlists: state.playlists.map(p => p.id === playlist.id ? playlist : p),
+    currentPlaylist: state.currentPlaylist?.id === playlist.id ? playlist : state.currentPlaylist,
+  })),
+
+  renamePlaylist: async (id, name) => {
+    try {
+      const { data } = await axiosClient.put('/library/playlists/' + id, { name });
+      get().updatePlaylist(data.data);
+      return true;
+    } catch (e) {
+      reportServerFailure(e);
+      return false;
     }
   },
 
-  fetchPlaylistDetails: async (id) => {
-    set({ isLoading: true });
+  reorderPlaylist: async (id, ids) => {
     try {
-      const response = await axiosClient.get(`/library/playlists/${id}`);
+      const { data } = await axiosClient.put('/library/playlists/' + id + '/order', ids);
+      get().updatePlaylist(data.data);
+      return true;
+    } catch (e) {
+      reportServerFailure(e);
+      return false;
+    }
+  },
+
+  fetchPlaylistDetails: async (id, signal) => {
+    set(state => ({ pendingRequests: state.pendingRequests + 1 }));
+    try {
+      const response = await axiosClient.get(`/library/playlists/${id}`, { signal });
+      if (signal.aborted) return null;
       if (response.data && response.data.success) {
         const playlist = response.data.data;
         set({ currentPlaylist: playlist });
@@ -164,11 +209,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       }
       return null;
     } catch (e) {
+      if (signal.aborted) return null;
       console.error(e);
-      useToastStore.getState().showToast('Failed to load playlist details', 'error');
+      reportServerFailure(e);
       return null;
     } finally {
-      set({ isLoading: false });
+      set(state => ({ pendingRequests: Math.max(0, state.pendingRequests - 1) }));
     }
   },
 
@@ -180,48 +226,56 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         if (get().currentPlaylist?.id === id) {
           set({ currentPlaylist: null });
         }
-        useToastStore.getState().showToast('Playlist deleted', 'info');
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to delete playlist', 'error');
+      reportServerFailure(e);
     }
   },
 
-  addTrackToPlaylist: async (playlistId, track) => {
+  addTrackToPlaylist: async (playlistId, track, index) => {
     try {
-      const response = await axiosClient.post(`/library/playlists/${playlistId}/tracks`, {
-        audiusTrackId: track.id,
-        title: track.title,
-        artistName: track.user.name,
-        durationSeconds: track.duration,
-        coverArtUrl: track.artwork?.["150x150"] || track.user.artwork?.["150x150"],
-      });
+      const response = await axiosClient.post(`/library/playlists/${playlistId}/tracks`, trackPayload(track), { params: { index } });
       if (response.data && response.data.success) {
-        const updatedPlaylist = response.data.data;
-        set({
-          playlists: get().playlists.map((p) => (p.id === playlistId ? updatedPlaylist : p)),
-        });
-        if (get().currentPlaylist?.id === playlistId) {
-          set({ currentPlaylist: updatedPlaylist });
-        }
+        get().updatePlaylist(response.data.data);
+        return true;
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to add track to playlist', 'error');
+      reportServerFailure(e);
     }
+    return false;
   },
 
   removeTrackFromPlaylist: async (playlistId, trackId) => {
     try {
       const response = await axiosClient.delete(`/library/playlists/${playlistId}/tracks/${trackId}`);
       if (response.data && response.data.success) {
-        await get().fetchPlaylistDetails(playlistId);
-        useToastStore.getState().showToast('Track removed from playlist', 'info');
+        const previous = get().currentPlaylist?.id === playlistId ? get().currentPlaylist : get().playlists.find(p => p.id === playlistId);
+        const index = previous?.tracks.findIndex(t => t.audiusTrackId === trackId) ?? -1;
+        const removed = previous?.tracks[index];
+        const removeTrack = (playlist: Playlist) => {
+          if (playlist.id !== playlistId) return playlist;
+          const tracks = playlist.tracks
+            .filter(track => track.audiusTrackId !== trackId)
+            .map((track, index) => ({ ...track, position: index + 1 }));
+          return { ...playlist, tracks };
+        };
+        set(state => ({
+          playlists: state.playlists.map(removeTrack),
+          currentPlaylist: state.currentPlaylist && removeTrack(state.currentPlaylist),
+        }));
+        if (removed) set({ undoRemoval: { playlistId, run: () => {
+          set({ undoRemoval: null });
+          const playlist = get().currentPlaylist;
+          if (playlist?.id === playlistId && !playlist.tracks.some(t => t.audiusTrackId === trackId)) {
+            void get().addTrackToPlaylist(playlistId, mapDbTrackToTrack(removed), Math.min(index, playlist.tracks.length));
+          }
+        } } });
       }
     } catch (e) {
       console.error(e);
-      useToastStore.getState().showToast('Failed to remove track from playlist', 'error');
+      reportServerFailure(e);
     }
   },
 
@@ -239,13 +293,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   logHistory: async (track) => {
     try {
-      const response = await axiosClient.post('/library/history', {
-        audiusTrackId: track.id,
-        title: track.title,
-        artistName: track.user.name,
-        durationSeconds: track.duration,
-        coverArtUrl: track.artwork?.["150x150"] || track.user.artwork?.["150x150"],
-      });
+      const response = await axiosClient.post('/library/history', trackPayload(track));
       if (response.data && response.data.success) {
         // Optimistically insert to top of history, keeping max 10
         const currentHistory = get().history.filter((t) => t.id !== track.id);
@@ -256,3 +304,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 }));
+
+useLibraryStore.subscribe(({ undoRemoval }, previous) => {
+  if (!undoRemoval || undoRemoval === previous.undoRemoval) return;
+  setTimeout(() => {
+    if (useLibraryStore.getState().undoRemoval === undoRemoval) {
+      useLibraryStore.setState({ undoRemoval: null });
+    }
+  }, 6500);
+});
+
+export function toggleLike(track: Track) {
+  const library = useLibraryStore.getState();
+  if (!useAuthStore.getState().isAuthenticated) {
+    return;
+  }
+  if (library.favorites.some(item => item.id === track.id)) void library.unlikeTrack(track.id);
+  else void library.likeTrack(track);
+}

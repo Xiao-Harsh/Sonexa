@@ -1,3 +1,4 @@
+import { SharedTrackPage } from './pages/SharedTrackPage';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -24,6 +25,7 @@ function App() {
         {/* Routes wrapped in Layout (music player shell) */}
         <Route element={<Layout />}>
           {/* Public Routes */}
+          <Route path="/track/:id" element={<SharedTrackPage />} />
           <Route path="/app" element={<HomePage />} />
           <Route path="/search" element={<SearchPage />} />
 

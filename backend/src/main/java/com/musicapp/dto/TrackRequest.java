@@ -1,22 +1,26 @@
 package com.musicapp.dto;
 
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.*;
 
 public class TrackRequest {
 
     @NotBlank(message = "audiusTrackId is required")
+    @Pattern(regexp = "[A-Za-z0-9_-]{1,100}")
     private String audiusTrackId;
 
     @NotBlank(message = "title is required")
+    @Size(max = 255)
     private String title;
 
     @NotBlank(message = "artistName is required")
+    @Size(max = 255)
     private String artistName;
 
     @NotNull(message = "durationSeconds is required")
+    @PositiveOrZero
     private Integer durationSeconds;
 
+    @Size(max = 500)
     private String coverArtUrl;
 
     public String getAudiusTrackId() {

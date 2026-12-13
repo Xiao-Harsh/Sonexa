@@ -1,10 +1,10 @@
+import { useSiteNavigate } from '../../hooks/useSiteNavigate';
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, X, Loader2, Music } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { musicApi } from '../../api/musicApi';
 import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
-import { getSearchHistory, saveSearchQuery, clearSearchHistory } from '../../utils/searchHistory';
+import { getSearchHistory, saveSearchQuery, removeSearchQuery, clearSearchHistory } from '../../utils/searchHistory';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -12,12 +12,14 @@ interface SearchModalProps {
 }
 
 export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => {
+  const [highlight, setHighlight] = useState(-1);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
-  const { setQueue, playTrack } = usePlayerStore();
+  const { playTrack } = usePlayerStore.getState();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const navigate = useNavigate();
+  const navigate = useSiteNavigate();
   const [historyList, setHistoryList] = useState<string[]>([]);
 
   useEffect(() => {
@@ -45,29 +47,38 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
 
   const handleQueryChange = (val: string) => {
     setQuery(val);
-    if (!val.trim()) {
-      setResults([]);
-      setLoading(false);
-    }
+    setHighlight(-1);
+    setFailed(false);
+    setResults([]);
+    setLoading(!!val.trim());
+
   };
 
   useEffect(() => {
-    if (!query.trim()) return;
+    if (!isOpen || !query.trim()) return;
+    const controller = new AbortController();
 
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const data = await musicApi.searchTracks(query);
+        const data = await musicApi.searchTracks(query, 20, 0, controller.signal);
+        if (controller.signal.aborted) return;
         setResults(data);
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setFailed(true);
+        setResults([]);
         console.error('Search error:', err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [query, isOpen]);
 
   const handleSearchSubmit = () => {
     if (query.trim()) {
@@ -77,10 +88,22 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
     }
   };
 
+  function choose(index: number) {
+    if (!query.trim() && historyList[index]) {
+      navigate('/search?q=' + encodeURIComponent(historyList[index]));
+      onClose();
+      return;
+    }
+    if (!results[index]) return handleSearchSubmit();
+    saveSearchQuery(query);
+    playTrack(results[index], results);
+    onClose();
+  }
+
   if (!isOpen) return null;
 
   return (
-    <div 
+    <div data-search-modal role="dialog" aria-label="Search music" aria-modal="true"
       className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-start justify-center pt-3 sm:pt-16 md:pt-20 p-2.5 sm:p-4 animate-in fade-in duration-200"
       onClick={onClose}
     >
@@ -99,23 +122,30 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
           </button>
           <input
             ref={inputRef}
-            type="text"
+            type="text" maxLength={200}
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                onClose();
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const count = query.trim() ? results.length : historyList.length;
+                if (!count) return;
+                const next = e.key === 'ArrowDown' ? (highlight + 1) % count : highlight <= 0 ? count - 1 : highlight - 1;
+                setHighlight(next);
+                document.getElementById('quick-' + next)?.scrollIntoView({ block: 'nearest' });
               } else if (e.key === 'Enter') {
-                handleSearchSubmit();
+                choose(highlight);
               }
             }}
-            placeholder="Search songs, albums, artists..."
+            aria-label="Search songs and artists"
+            placeholder="Search songs, artists..."
             className="w-full bg-transparent text-white placeholder-neutral-500 text-xs sm:text-sm font-medium outline-none"
           />
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              aria-label="Clear search" onClick={() => handleQueryChange('')}
               className="p-1 text-neutral-500 hover:text-white transition-colors cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
@@ -135,7 +165,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
-          {loading ? (
+          {failed ? <p role="alert" className="p-4 text-sm text-neutral-400">Search unavailable. Check your connection.</p> : loading ? (
             <div className="flex items-center justify-center py-12 text-neutral-500 gap-2">
               <Loader2 className="w-5 h-5 text-white animate-spin" />
               <span className="text-xs font-medium">Searching Audius...</span>
@@ -143,15 +173,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
           ) : results.length > 0 ? (
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 px-3 py-1">Tracks</p>
-              {results.map((track) => (
+              {results.map((track, index) => (
                 <div
                   key={track.id}
-                  onClick={() => {
-                    saveSearchQuery(query);
-                    setQueue(results);
-                    playTrack(track);
-                    onClose();
-                  }}
+                  id={'quick-' + index}
+                  role="button" tabIndex={0}
+                  style={{ background: highlight === index ? '#262626' : undefined }}
+                  onKeyDown={e => { if (e.key === 'Enter') choose(index); }}
+                  onClick={() => choose(index)}
                   className="flex items-center justify-between p-2.5 sm:p-3 hover:bg-white/5 rounded-xl transition-all cursor-pointer group"
                 >
                   <div className="flex items-center gap-2.5 sm:gap-3 overflow-hidden flex-1 min-w-0 mr-2">
@@ -181,7 +210,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                 </div>
               ))}
             </div>
-          ) : query ? (
+          ) : query.trim() ? (
             <div className="text-center py-12 text-neutral-500 text-xs font-medium">
               No results found for "{query}"
             </div>
@@ -204,7 +233,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                   <div className="space-y-1">
                     {historyList.map((item, idx) => (
                       <div 
-                        key={idx}
+                        key={item}
+                        id={'quick-' + idx}
+                        style={{ background: highlight === idx ? '#262626' : undefined }}
                         onClick={() => {
                           setQuery(item);
                           saveSearchQuery(item);
@@ -214,7 +245,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                         className="flex items-center gap-3 px-3 py-2.5 hover:bg-white/5 rounded-xl transition-all cursor-pointer text-sm font-semibold text-neutral-350 hover:text-white"
                       >
                         <Search className="w-4 h-4 text-neutral-500 shrink-0" />
-                        <span className="truncate">{item}</span>
+                        <span className="truncate flex-1">{item}</span>
+                        <button aria-label={'Remove ' + item} className="icon-btn" onClick={e => {
+                          e.stopPropagation();
+                          setHistoryList(removeSearchQuery(item));
+                          setHighlight(-1);
+                        }}><X size={14} /></button>
                       </div>
                     ))}
                   </div>

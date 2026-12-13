@@ -1,5 +1,6 @@
 package com.musicapp.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -54,6 +55,7 @@ public class Playlist {
         this.id = id;
     }
 
+    @JsonIgnore
     public User getUser() {
         return user;
     }

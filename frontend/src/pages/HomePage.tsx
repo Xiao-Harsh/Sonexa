@@ -1,21 +1,23 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Mixes } from '../components/music/Mixes';
+import { Artist, Artwork, PlayActions, Skeletons, TrackMenu } from '../components/music/TrackActions';
+import { formatDuration } from '../utils/formatDuration';
+import React, { useEffect, useState } from 'react';
+import { useSiteNavigate } from '../hooks/useSiteNavigate';
 import { musicApi } from '../api/musicApi';
 import type { Track } from '../api/musicApi';
 import { TrackCard } from '../components/music/TrackCard';
-import { Loader2, Play, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Play, ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePlayerStore } from '../store/playerStore';
 import { useLibraryStore } from '../store/libraryStore';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useToastStore } from '../store/toastStore';
+import { reportServerFailure } from '../store/toastStore';
 
 const FALLBACK_HERO = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=80';
 
 export const HomePage: React.FC = () => {
-  const navigate = useNavigate();
-  const { setQueue, playTrack } = usePlayerStore();
-  const { history } = useLibraryStore();
-  const showToast = useToastStore((state) => state.showToast);
+  const navigate = useSiteNavigate();
+  const { playTrack } = usePlayerStore.getState();
+  const history = useLibraryStore(state => state.history);
   const [tracks, setTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
@@ -28,13 +30,13 @@ export const HomePage: React.FC = () => {
         setTracks(data);
       } catch (error) {
         console.error(error);
-        showToast('Failed to load trending tracks', 'error');
+        reportServerFailure(error);
       } finally {
         setLoading(false);
       }
     };
     fetchTrending();
-  }, [showToast]);
+  }, []);
 
   const getArtwork = (t: Track) => {
     return (
@@ -68,6 +70,7 @@ export const HomePage: React.FC = () => {
 
   // Auto-advance banner carousel every 6 seconds
   useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => {
       setCurrentSlideIndex((prev) => (prev + 1) % heroSlides.length);
     }, 6000);
@@ -83,87 +86,6 @@ export const HomePage: React.FC = () => {
   };
 
   const currentSlide = heroSlides[currentSlideIndex % heroSlides.length];
-
-  // DYNAMIC PERSONALIZED MIXES BASED ON LISTENING HISTORY
-  const mixes = useMemo(() => {
-    if (history.length > 0) {
-      const recentArtists = Array.from(new Set(history.map(t => t.user?.name).filter(Boolean)));
-      const artist1 = recentArtists[0] || 'Top Artists';
-      const artist2 = recentArtists[1] || 'Trending Hits';
-
-      return [
-        {
-          title: 'Based on Recent',
-          subtitle: `Songs by ${artist1} & similar artists`,
-          query: artist1,
-          image: history[0]?.artwork?.['480x480'] || 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=800&q=80',
-        },
-        {
-          title: 'Top Weekly Mix',
-          subtitle: `Featuring ${artist2} & tailored tracks`,
-          query: artist2,
-          image: history[1]?.artwork?.['480x480'] || 'https://images.unsplash.com/photo-1510915361894-db8b60106cb1?auto=format&fit=crop&w=800&q=80',
-        },
-        {
-          title: 'Global Pop & Hits',
-          subtitle: 'The Weeknd, Drake, Taylor Swift, Post Malone',
-          query: 'Pop',
-          image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=800&q=80',
-        },
-        {
-          title: 'Bollywood & Desi',
-          subtitle: 'Arijit Singh, Pritam, Diljit Dosanjh, Divine',
-          query: 'Bollywood Hindi',
-          image: 'https://images.unsplash.com/photo-1501386761578-eac5c94b800a?auto=format&fit=crop&w=800&q=80',
-        },
-      ];
-    }
-
-    // Default mixes covering Global & Desi genres when no history exists yet
-    return [
-      {
-        title: 'Global Hits',
-        subtitle: 'The Weeknd, Drake, Post Malone & top global charts',
-        query: 'Pop',
-        image: 'https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        title: 'Bollywood Hits',
-        subtitle: 'Arijit Singh, Pritam, Shreya Ghoshal, A.R. Rahman',
-        query: 'Bollywood Hindi',
-        image: 'https://images.unsplash.com/photo-1510915361894-db8b60106cb1?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        title: 'Hip-Hop & Rap',
-        subtitle: 'Travis Scott, 21 Savage, Divine, Badshah',
-        query: 'Hip Hop',
-        image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=800&q=80',
-      },
-      {
-        title: 'Chill Lo-Fi & Indie',
-        subtitle: 'Anuv Jain, Prateek Kuhad, Joji, Clairo',
-        query: 'Chill Lofi',
-        image: 'https://images.unsplash.com/photo-1539375665275-f9de415ef9ac?auto=format&fit=crop&w=800&q=80',
-      },
-    ];
-  }, [history]);
-
-  const handleMixClick = async (query: string, title: string) => {
-    try {
-      showToast(`Loading ${title}...`, 'info');
-      const mixTracks = await musicApi.searchTracks(query, 15);
-      if (mixTracks.length > 0) {
-        setQueue(mixTracks);
-        playTrack(mixTracks[0]);
-        showToast(`Playing ${title}: ${mixTracks[0].title}`, 'success');
-      } else if (tracks.length > 0) {
-        setQueue(tracks);
-        playTrack(tracks[0]);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
 
   return (
     <motion.div
@@ -190,7 +112,8 @@ export const HomePage: React.FC = () => {
               alt=""
               className="w-full h-full object-cover object-center opacity-100"
               onError={(e) => {
-                e.currentTarget.src = FALLBACK_HERO;
+                if (e.currentTarget.src !== FALLBACK_HERO) e.currentTarget.src = FALLBACK_HERO;
+                else e.currentTarget.hidden = true;
               }}
             />
             <div className="absolute inset-0" style={{ background: 'linear-gradient(to right, #090909 0%, #090909 25%, rgba(9,9,9,0.88) 45%, rgba(9,9,9,0.4) 70%, transparent 95%)' }} />
@@ -212,19 +135,17 @@ export const HomePage: React.FC = () => {
           </div>
 
           <p className="text-neutral-400 text-xs sm:text-sm font-medium truncate max-w-md">
-            by <strong className="text-white font-semibold">{currentSlide.artist}</strong>
+            {currentSlide.trackObj ? <Artist track={currentSlide.trackObj} /> : currentSlide.artist}
           </p>
 
-          <div className="flex items-center gap-3 sm:gap-4 pt-1 sm:pt-2">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-4 pt-1 sm:pt-2">
             <button
+              disabled={!currentSlide.trackObj}
               onClick={() => {
                 if (currentSlide.trackObj) {
-                  setQueue(tracks);
-                  playTrack(currentSlide.trackObj);
-                  showToast(`Now playing: ${currentSlide.title}`, 'info');
+                  playTrack(currentSlide.trackObj, tracks);
                 } else if (tracks.length > 0) {
-                  setQueue(tracks);
-                  playTrack(tracks[0]);
+                  playTrack(tracks[0], tracks);
                 }
               }}
               className="px-4 py-2 sm:px-6 sm:py-2.5 bg-white hover:bg-neutral-200 active:scale-95 text-black font-bold text-xs rounded-full flex items-center gap-1.5 sm:gap-2 shadow-lg transition-all cursor-pointer shrink-0"
@@ -233,6 +154,7 @@ export const HomePage: React.FC = () => {
               Play now
             </button>
 
+            {currentSlide.trackObj && <TrackMenu track={currentSlide.trackObj} />}
             <button
               onClick={() => navigate('/search')}
               className="text-neutral-400 hover:text-white font-semibold text-xs transition-colors cursor-pointer px-2 py-2"
@@ -249,6 +171,7 @@ export const HomePage: React.FC = () => {
             {heroSlides.map((_, idx) => (
               <button
                 key={idx}
+                aria-label={'Show slide ' + (idx + 1)}
                 onClick={() => setCurrentSlideIndex(idx)}
                 className={`h-1.5 sm:h-2 rounded-full transition-all cursor-pointer ${
                   currentSlideIndex === idx ? 'w-3.5 sm:w-5 bg-white' : 'w-1.5 sm:w-2 bg-white/30 hover:bg-white/60'
@@ -260,13 +183,13 @@ export const HomePage: React.FC = () => {
           {/* Navigation Arrows */}
           <div className="hidden sm:flex items-center gap-2">
             <button
-              onClick={handlePrevSlide}
+              aria-label="Previous featured song" onClick={handlePrevSlide}
               className="p-2 rounded-full bg-white/5 hover:bg-white/15 active:scale-95 text-white transition-all cursor-pointer border border-white/5"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <button
-              onClick={handleNextSlide}
+              aria-label="Next featured song" onClick={handleNextSlide}
               className="p-2 rounded-full bg-white/5 hover:bg-white/15 active:scale-95 text-white transition-all cursor-pointer border border-white/5"
             >
               <ChevronRight className="w-3.5 h-3.5" />
@@ -275,47 +198,17 @@ export const HomePage: React.FC = () => {
         </div>
       </div>
 
-      {/* INSTANT DESI / INDIAN / GLOBAL MIXES SECTION */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">Your Mixes</h2>
-          <span onClick={() => navigate('/search')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
-            View all
-          </span>
+      <ContinueListening />
+      {history.length > 0 && <section className="space-y-3 xl:hidden">
+        <h2 className="text-lg font-bold">Recently Played</h2>
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {Array.from(new Map(history.map(t => [t.id, t])).values()).map(track =>
+            <div key={track.id} className="w-36 shrink-0">
+              <TrackCard track={track} onPlay={() => { playTrack(track, history); }} />
+            </div>)}
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4 md:gap-5">
-          {mixes.map((mix, idx) => (
-            <div
-              key={idx}
-              className="group relative bg-[#141414] border border-white/5 hover:border-white/15 rounded-xl sm:rounded-2xl overflow-hidden aspect-[4/5] flex flex-col justify-end p-3 sm:p-4 md:p-5 transition-all duration-300 shadow-xl cursor-pointer"
-              onClick={() => handleMixClick(mix.query, mix.title)}
-            >
-              <img
-                src={mix.image}
-                alt={mix.title}
-                className="absolute inset-0 w-full h-full object-cover opacity-85 group-hover:opacity-100 group-hover:scale-105 transition-all duration-700"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/10 to-transparent z-0" />
-
-              <div className="relative z-10 space-y-0.5 sm:space-y-1 text-left">
-                <h3 className="font-bold text-xs sm:text-sm md:text-base text-white tracking-tight leading-tight line-clamp-1">{mix.title}</h3>
-                <p className="text-[10px] sm:text-[11px] text-neutral-400 line-clamp-2 leading-relaxed font-medium">{mix.subtitle}</p>
-              </div>
-
-              {/* Hover Play Button */}
-              <div className="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300 transform group-hover:translate-y-0 translate-y-2">
-                <div className="p-2 sm:p-3 bg-white text-black rounded-full shadow-2xl hover:scale-105 active:scale-95 transition-all">
-                  <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      </section>}
+      <Mixes />
 
       {/* MADE FOR YOU / TRENDING GRID */}
       <div className="space-y-4">
@@ -326,11 +219,9 @@ export const HomePage: React.FC = () => {
           </span>
         </div>
 
+        <PlayActions tracks={tracks} />
         {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 text-neutral-500 gap-3">
-            <Loader2 className="w-8 h-8 text-white animate-spin" />
-            <span className="text-xs font-medium tracking-wide">Loading recommendations...</span>
-          </div>
+          <Skeletons />
         ) : tracks.length > 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
             {tracks.map((track) => (
@@ -338,8 +229,7 @@ export const HomePage: React.FC = () => {
                 key={track.id}
                 track={track}
                 onPlay={(t) => {
-                  setQueue(tracks);
-                  playTrack(t);
+                  playTrack(t, tracks);
                 }}
               />
             ))}
@@ -353,3 +243,18 @@ export const HomePage: React.FC = () => {
     </motion.div>
   );
 };
+
+function ContinueListening() {
+  const track = usePlayerStore(s => !s.isPlaying && s.currentTime > 0 ? s.queue[s.currentTrackIndex] : undefined);
+  const position = usePlayerStore(s => s.isPlaying ? 0 : Math.floor(s.currentTime));
+  if (!track) return null;
+  return <button className="flex gap-4 w-full items-center rounded-2xl border border-white/10 bg-[#141414] p-3 text-left"
+    onClick={() => usePlayerStore.getState().setIsPlaying(true)}>
+    <span className="size-12 shrink-0 rounded-xl"><Artwork track={track} /></span>
+    <span className="min-w-0 flex-1">
+      <span className="eyebrow">Continue Listening</span>
+      <span className="block text-sm font-semibold truncate">{track.title} · {formatDuration(position)}</span>
+    </span>
+    <Play size={18} fill="currentColor" />
+  </button>;
+}

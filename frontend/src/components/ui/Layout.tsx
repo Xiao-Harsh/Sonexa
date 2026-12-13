@@ -1,5 +1,8 @@
+import { useSiteNavigate, isCurrentRoute, skipCurrentLink } from '../../hooks/useSiteNavigate';
+import { Artist, TrackMenu } from '../music/TrackActions';
+import { PlaylistCover } from '../music/PlaylistTools';
 import React, { useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import {
   Home,
@@ -8,7 +11,6 @@ import {
   Shuffle,
   Plus,
   Search,
-  Play,
   LogOut,
   Heart,
 } from 'lucide-react';
@@ -22,66 +24,134 @@ import { useLibraryStore } from '../../store/libraryStore';
 import { usePlayerStore } from '../../store/playerStore';
 import { musicApi } from '../../api/musicApi';
 import type { Track } from '../../api/musicApi';
-import { useToastStore } from '../../store/toastStore';
+import { reportServerFailure, playbackFailure } from '../../store/toastStore';
 import { AvatarRenderer } from '../../utils/avatars';
 
 export const Layout: React.FC = () => {
   useKeyboardControls();
-  const { logout, user, isAuthenticated } = useAuthStore();
-  const navigate = useNavigate();
-  const { playlists, history, fetchPlaylists, fetchHistory } = useLibraryStore();
-  const { playTrack } = usePlayerStore();
+  const location = useLocation();
+  const expanded = usePlayerStore(state => state.expanded);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const scrollRef = React.useRef<HTMLElement>(null);
+  const positions = React.useRef(new Map<string, number>());
+  React.useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const savedPositions = positions.current;
+    const top = savedPositions.get(location.key) ?? 0;
+    element.scrollTop = top;
+    const observer = new ResizeObserver(() => {
+      if (element.scrollHeight - element.clientHeight >= top) {
+        element.scrollTop = top;
+        observer.disconnect();
+      }
+    });
+    if (top > 0 && element.firstElementChild) observer.observe(element.firstElementChild);
+    const stop = () => observer.disconnect();
+    element.addEventListener('wheel', stop);
+    element.addEventListener('touchstart', stop);
+    return () => {
+      savedPositions.set(location.key, element.scrollTop);
+      if (savedPositions.size > 50) savedPositions.delete(savedPositions.keys().next().value!);
+      observer.disconnect();
+      element.removeEventListener('wheel', stop);
+      element.removeEventListener('touchstart', stop);
+    };
+  }, [location.key]);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  const { logout, user, isAuthenticated, checkedSession, refreshSession } = useAuthStore();
+  const navigate = useSiteNavigate();
+  const playlists = useLibraryStore(state => state.playlists);
+  const history = useLibraryStore(state => state.history);
+  const { fetchFavorites, fetchPlaylists, fetchHistory } = useLibraryStore.getState();
+  const { playTrack } = usePlayerStore.getState();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [sidebarTrending, setSidebarTrending] = useState<Track[]>([]);
+  useEffect(() => {
+    setIsSearchOpen(false);
+    const player = usePlayerStore.getState();
+    if (player.expanded || player.panel) usePlayerStore.setState({ expanded: false, panel: null });
+  }, [location.key]);
+  const [sidebarTrending, setSidebarTrending] = useState<Track[] | null>(null);
+
+  useEffect(() => {
+    if (!checkedSession) void refreshSession();
+  }, [checkedSession, refreshSession]);
 
   useEffect(() => {
     if (isAuthenticated) {
+      fetchFavorites();
       fetchPlaylists();
       fetchHistory();
+    } else {
+      useLibraryStore.setState(useLibraryStore.getInitialState());
     }
-    musicApi.getTrendingTracks('')
-      .then((data) => setSidebarTrending(data.slice(0, 5)))
-      .catch((err) => console.error('Failed to load sidebar trending', err));
-  }, [isAuthenticated, fetchPlaylists, fetchHistory]);
+  }, [isAuthenticated, fetchFavorites, fetchPlaylists, fetchHistory]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 80rem)');
+    let active = true;
+    const loadSidebar = () => {
+      if (!desktop.matches) return;
+      desktop.removeEventListener('change', loadSidebar);
+      musicApi.getTrendingTracks('')
+        .then(data => { if (active) setSidebarTrending(data.slice(0, 5)); })
+        .catch(() => { if (active) setSidebarTrending([]); });
+    };
+    desktop.addEventListener('change', loadSidebar);
+    loadSidebar();
+    return () => {
+      active = false;
+      desktop.removeEventListener('change', loadSidebar);
+    };
+  }, []);
 
   // Keyboard shortcut listener for ⌘ K / Ctrl K
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsSearchOpen(true);
+        if (!document.querySelector('dialog[open]')) {
+          usePlayerStore.setState({ expanded: false });
+          setIsSearchOpen(true);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login');
+  const handleLogout = () => {
+    navigate('/login', { replace: true });
+    void logout();
   };
 
   const handleRandomPlay = async () => {
     try {
       const data = await musicApi.getTrendingTracks('');
       if (data && data.length > 0) {
-        usePlayerStore.getState().setQueue(data);
         const randomIndex = Math.floor(Math.random() * data.length);
         const randomTrack = data[randomIndex];
-        playTrack(randomTrack);
-        useToastStore.getState().showToast(`🎲 Playing Random: ${randomTrack.title}`, 'info');
+        playTrack(randomTrack, data);
       } else {
-        useToastStore.getState().showToast('Fetching random tracks...', 'info');
+        playbackFailure('No tracks are available to play.');
       }
     } catch (err) {
-      console.error('Random play error:', err);
+      reportServerFailure(err);
     }
   };
 
   return (
     <div className="flex h-full h-[100dvh] bg-[#090909] text-white overflow-hidden select-none relative font-sans">
       {/* LEFT SIDEBAR */}
-      <aside className="hidden md:flex w-64 shrink-0 bg-[#0e0e0e] border-r border-white/5 p-6 flex-col justify-between relative z-20">
+      <aside inert={expanded || isSearchOpen} className="hidden md:flex w-64 shrink-0 bg-[#0e0e0e] border-r border-white/5 p-6 flex-col justify-between relative z-20">
         <div className="space-y-7 overflow-y-auto no-scrollbar">
           {/* Logo Header */}
           <div className="flex items-center gap-3 px-1.5">
@@ -94,6 +164,7 @@ export const Layout: React.FC = () => {
           <nav className="space-y-1">
             <NavLink
               to="/app"
+              onClick={skipCurrentLink}
               className={({ isActive }) =>
                 `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
@@ -107,6 +178,7 @@ export const Layout: React.FC = () => {
 
             <NavLink
               to="/search"
+              onClick={skipCurrentLink}
               className={({ isActive }) =>
                 `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
@@ -120,6 +192,7 @@ export const Layout: React.FC = () => {
 
             <NavLink
               to="/library"
+              onClick={skipCurrentLink}
               className={({ isActive }) =>
                 `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
@@ -141,6 +214,7 @@ export const Layout: React.FC = () => {
 
             <NavLink
               to="/library"
+              onClick={skipCurrentLink}
               className={({ isActive }) =>
                 `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
@@ -169,7 +243,7 @@ export const Layout: React.FC = () => {
                         className="flex items-center gap-3 px-3 py-2 text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-850 rounded-lg transition-all cursor-pointer"
                       >
                         <div className="w-5 h-5 bg-neutral-800 rounded flex items-center justify-center shrink-0 text-[10px] font-bold text-neutral-400">
-                          🎵
+                          <PlaylistCover playlist={pl} />
                         </div>
                         <span className="truncate">{pl.name}</span>
                       </div>
@@ -181,7 +255,7 @@ export const Layout: React.FC = () => {
                   )}
 
                   <button
-                    onClick={() => navigate('/library')}
+                    onClick={() => navigate('/library?tab=playlists&new=1', { replace: isCurrentRoute('/library?tab=playlists') })}
                     className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-neutral-400 hover:text-white transition-colors cursor-pointer w-full text-left"
                   >
                     <Plus className="w-4 h-4 text-neutral-400" />
@@ -204,7 +278,7 @@ export const Layout: React.FC = () => {
       {/* CENTER & RIGHT CONTAINER */}
       <div className="flex-1 flex flex-col overflow-hidden relative z-10">
         {/* TOP HEADER - Mobile Fixed Floating Pill & Desktop Glass Header */}
-        <header className="shrink-0 z-40 transition-all md:relative fixed top-0 left-0 right-0">
+        <header inert={expanded || isSearchOpen} className="shrink-0 z-40 transition-all md:relative fixed top-0 left-0 right-0">
           {/* MOBILE VIEW (< md): Floating Pill Navbar pinned at top */}
           <div className="md:hidden px-3 sm:px-4 pt-2.5 sm:pt-3 pb-2">
             <div className="flex items-center justify-between gap-2.5 sm:gap-3 apple-glass-pill rounded-full px-3.5 sm:px-5 py-2 sm:py-2.5">
@@ -236,7 +310,7 @@ export const Layout: React.FC = () => {
                     title="View Profile"
                   >
                     <div className="w-7 h-7 rounded-full overflow-hidden shadow-md select-none">
-                      <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} className="w-full h-full object-cover" />
+                      <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} />
                     </div>
                   </div>
                 ) : (
@@ -275,7 +349,7 @@ export const Layout: React.FC = () => {
                     title="View Profile"
                   >
                     <div className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shadow-md select-none">
-                      <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} className="w-full h-full object-cover" />
+                      <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} />
                     </div>
                   </div>
 
@@ -310,22 +384,22 @@ export const Layout: React.FC = () => {
         {/* MAIN BODY (Center Canvas + Right Sidebar) */}
         <div className="flex-1 flex overflow-hidden">
           {/* MAIN CONTENT AREA */}
-          <main className="flex-1 overflow-y-auto p-3.5 sm:p-6 md:p-8 pt-16 sm:pt-20 md:pt-8 pb-44 sm:pb-36 md:pb-32 overscroll-contain">
+          <main inert={expanded || isSearchOpen} ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 sm:p-6 md:p-8 pt-16 sm:pt-20 md:pt-8 pb-44 sm:pb-36 md:pb-32 overscroll-contain">
             <div className="max-w-[1800px] mx-auto w-full">
-              <ErrorBoundary>
+              <ErrorBoundary key={location.pathname}>
                 <Outlet />
               </ErrorBoundary>
             </div>
           </main>
 
           {/* RIGHT SIDEBAR PANEL */}
-          <aside className="hidden xl:block w-72 2xl:w-80 shrink-0 bg-[#090909] border-l border-white/5 p-6 overflow-y-auto space-y-7 no-scrollbar pb-32">
+          <aside inert={expanded || isSearchOpen} className="hidden xl:block w-72 2xl:w-80 shrink-0 bg-[#090909] border-l border-white/5 p-6 overflow-y-auto space-y-7 no-scrollbar pb-32">
             {/* Recently Played / User History */}
             <div className="space-y-4 text-left">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-white tracking-tight">Recently Played</h3>
                 {isAuthenticated && (
-                  <span onClick={() => navigate('/library')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
+                  <span onClick={() => navigate('/profile')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
                     View all
                   </span>
                 )}
@@ -334,11 +408,11 @@ export const Layout: React.FC = () => {
               {isAuthenticated ? (
                 <div className="space-y-2">
                   {history.length > 0 ? (
-                    history.slice(0, 5).map((item) => (
+                    history.slice(0, 5).map((item, index) => (
                       <div
-                        key={item.id}
+                        key={item.id + index}
                         className="flex items-center justify-between p-2 hover:bg-[#141414] rounded-xl transition-all cursor-pointer group"
-                        onClick={() => playTrack(item)}
+                        onClick={() => playTrack(item, history)}
                       >
                         <div className="flex items-center gap-3 overflow-hidden">
                           <div className="w-10 h-10 bg-neutral-850 rounded-lg overflow-hidden shrink-0 border border-white/5 flex items-center justify-center relative">
@@ -356,12 +430,10 @@ export const Layout: React.FC = () => {
                           </div>
                           <div className="overflow-hidden text-left">
                             <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                            <p className="text-[10px] text-neutral-400 truncate">{item.user?.name || 'Artist'}</p>
+                            <p className="text-[10px] text-neutral-400 truncate"><Artist track={item} /></p>
                           </div>
                         </div>
-                        <button className="p-1.5 text-neutral-500 group-hover:text-white transition-colors cursor-pointer">
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                        </button>
+                        <TrackMenu track={item} />
                       </div>
                     ))
                   ) : (
@@ -395,14 +467,13 @@ export const Layout: React.FC = () => {
                 </span>
               </div>
               <div className="space-y-2">
-                {sidebarTrending.length > 0 ? (
+                {sidebarTrending?.length ? (
                   sidebarTrending.map((item, idx) => (
                     <div
                       key={item.id}
                       className="flex items-center justify-between p-2 hover:bg-[#141414] rounded-xl transition-all cursor-pointer group"
                       onClick={() => {
-                        usePlayerStore.getState().setQueue(sidebarTrending);
-                        playTrack(item);
+                        playTrack(item, sidebarTrending);
                       }}
                     >
                       <div className="flex items-center gap-3 overflow-hidden">
@@ -424,17 +495,15 @@ export const Layout: React.FC = () => {
                         </div>
                         <div className="overflow-hidden text-left">
                           <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                          <p className="text-[10px] text-neutral-400 truncate">{item.user?.name || 'Artist'}</p>
+                          <p className="text-[10px] text-neutral-400 truncate"><Artist track={item} /></p>
                         </div>
                       </div>
-                      <button className="p-1.5 text-neutral-500 group-hover:text-white transition-colors cursor-pointer">
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                      </button>
+                      <TrackMenu track={item} />
                     </div>
                   ))
                 ) : (
                   <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl text-center text-xs text-neutral-500 font-medium">
-                    Loading trending tracks...
+                    {sidebarTrending === null ? 'Loading trending tracks...' : 'Trending tracks unavailable'}
                   </div>
                 )}
               </div>
@@ -444,15 +513,17 @@ export const Layout: React.FC = () => {
       </div>
 
       {/* OVERLAY & AUDIO COMPONENTS */}
+      {offline && <div role="status" className="fixed top-3 z-[180] left-1/2 -translate-x-1/2 bg-neutral-800 rounded-full py-2 px-4 text-xs">You’re offline</div>}
       <AudioEngine />
-      <PlayerBar />
+      <PlayerBar searchOpen={isSearchOpen} />
       <ToastContainer />
-      <SearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      {isSearchOpen && <SearchModal isOpen onClose={() => setIsSearchOpen(false)} />}
 
       {/* MOBILE BOTTOM NAVIGATION */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 apple-glass-bar flex items-center justify-around z-40 px-6">
+      <nav inert={expanded || isSearchOpen} className="md:hidden fixed bottom-0 left-0 right-0 h-16 apple-glass-bar flex items-center justify-around z-40 px-6">
         <NavLink
           to="/app"
+          onClick={skipCurrentLink}
           className={({ isActive }) =>
             `flex flex-col items-center gap-1.5 transition-colors ${isActive ? 'text-white font-bold' : 'text-neutral-400'
             }`
@@ -464,6 +535,7 @@ export const Layout: React.FC = () => {
 
         <NavLink
           to="/search"
+          onClick={skipCurrentLink}
           className={({ isActive }) =>
             `flex flex-col items-center gap-1.5 transition-colors ${isActive ? 'text-white font-bold' : 'text-neutral-400'
             }`
@@ -475,6 +547,7 @@ export const Layout: React.FC = () => {
 
         <NavLink
           to="/library"
+          onClick={skipCurrentLink}
           className={({ isActive }) =>
             `flex flex-col items-center gap-1.5 transition-colors ${isActive ? 'text-white font-bold' : 'text-neutral-400'
             }`

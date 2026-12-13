@@ -1,98 +1,47 @@
 import { useEffect } from 'react';
 import { usePlayerStore } from '../store/playerStore';
-import { useToastStore } from '../store/toastStore';
+import { toggleLike } from '../store/libraryStore';
 
-export const useKeyboardControls = () => {
-  const {
-    isPlaying,
-    currentTime,
-    duration,
-    volume,
-    isMuted,
-    togglePlay,
-    seekTo,
-    setVolume,
-    toggleMute,
-    queue,
-    currentTrackIndex,
-  } = usePlayerStore();
-
-  const showToast = useToastStore((state) => state.showToast);
-  const activeTrack = queue[currentTrackIndex];
-
+export function useKeyboardControls() {
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore keyboard controls if user is typing in form inputs
-      const target = e.target as HTMLElement;
-      if (
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.isContentEditable
-      ) {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key.toLowerCase() === 'q' && !event.repeat && !event.ctrlKey && !event.metaKey &&
+          !event.altKey && usePlayerStore.getState().panel === 'queue') {
+        usePlayerStore.setState({ panel: null });
         return;
       }
-
-      // Preserve browser history navigation shortcuts (Alt+ArrowLeft, Alt+ArrowRight, Cmd+ArrowLeft, Cmd+ArrowRight)
-      if (e.altKey || e.metaKey) {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
+          document.querySelector('dialog[open], [data-search-modal]')) return;
+      const state = usePlayerStore.getState();
+      const track = state.queue[state.currentTrackIndex];
+      if (!track) return;
+      if (event.key === 'Escape') {
+        usePlayerStore.setState({ expanded: false, panel: null });
         return;
       }
-
-      // Only allow playback controls if there is a track loaded
-      if (!activeTrack) return;
-
-      switch (e.key.toLowerCase()) {
-        case ' ': // Spacebar
-          e.preventDefault();
-          togglePlay();
-          showToast(isPlaying ? 'Playback Paused' : 'Playback Resumed', 'info');
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.closest('input, textarea, select') ||
+          (event.key === ' ' && target.closest('button, a'))) return;
+      if (event.repeat && !event.key.startsWith('Arrow')) return;
+      switch (event.key.toLowerCase()) {
+        case ' ': state.togglePlay(); break;
+        case 'arrowright':
+          if (event.shiftKey) state.nextTrack();
+          else state.seekTo(state.currentTime + 10);
           break;
-
-        case 'arrowright': { // Seek forward 10s
-          e.preventDefault();
-          const newTimeForward = Math.min(duration, currentTime + 10);
-          seekTo(newTimeForward);
-          showToast('Seek Forward +10s', 'info');
+        case 'arrowleft':
+          if (event.shiftKey) state.prevTrack(true);
+          else state.seekTo(state.currentTime - 10);
           break;
-        }
-
-        case 'arrowleft': { // Seek backward 10s
-          e.preventDefault();
-          const newTimeBackward = Math.max(0, currentTime - 10);
-          seekTo(newTimeBackward);
-          showToast('Seek Backward -10s', 'info');
-          break;
-        }
-
-        case 'arrowup': { // Volume up 5%
-          e.preventDefault();
-          const newVolUp = Math.min(1, volume + 0.05);
-          setVolume(newVolUp);
-          showToast(`Volume: ${Math.round(newVolUp * 100)}%`, 'info');
-          break;
-        }
-
-        case 'arrowdown': { // Volume down 5%
-          e.preventDefault();
-          const newVolDown = Math.max(0, volume - 0.05);
-          setVolume(newVolDown);
-          showToast(`Volume: ${Math.round(newVolDown * 100)}%`, 'info');
-          break;
-        }
-
-        case 'm': // Toggle mute
-          e.preventDefault();
-          toggleMute();
-          showToast(isMuted ? 'Volume Unmuted' : 'Volume Muted', 'info');
-          break;
-
-        default:
-          break;
+        case 'l': toggleLike(track); break;
+        case 's': state.toggleShuffle(); break;
+        case 'r': state.toggleRepeat(); break;
+        case 'q': usePlayerStore.setState({ panel: 'queue' }); break;
+        default: return;
       }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isPlaying, currentTime, duration, volume, isMuted, activeTrack, togglePlay, seekTo, setVolume, toggleMute, showToast]);
-};
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+}

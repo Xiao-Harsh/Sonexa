@@ -1,40 +1,27 @@
-import React, { useEffect } from 'react';
+import { useSiteNavigate, useSiteBack } from '../hooks/useSiteNavigate';
+import { TrackMenu } from '../components/music/TrackActions';
+import React from 'react';
 import { useAuthStore } from '../store/authStore';
 import { useLibraryStore } from '../store/libraryStore';
 import { usePlayerStore } from '../store/playerStore';
 import { formatDuration } from '../utils/formatDuration';
 import { LogOut, Mail, FolderHeart, ListMusic, History, User, Play, ArrowLeft } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AvatarRenderer, avatarsMap } from '../utils/avatars';
+import { Link } from 'react-router-dom';
+import { AvatarPicker, AvatarRenderer } from '../utils/avatars';
 
 export const ProfilePage: React.FC = () => {
-  const navigate = useNavigate();
+  const navigate = useSiteNavigate();
   const { user, logout, updateAvatar } = useAuthStore();
   const {
     playlists,
     favorites,
     history: playHistory,
-    fetchPlaylists,
-    fetchFavorites,
-    fetchHistory,
   } = useLibraryStore();
-  const { setQueue, playTrack } = usePlayerStore();
-
-  useEffect(() => {
-    fetchPlaylists();
-    fetchFavorites();
-    fetchHistory();
-  }, [fetchPlaylists, fetchFavorites, fetchHistory]);
+  const { playTrack } = usePlayerStore.getState();
 
   const currentAvatar = user?.avatar || 'mascot1';
 
-  const handleBack = () => {
-    if (window.history.state && window.history.state.idx > 0) {
-      navigate(-1);
-    } else {
-      navigate('/app');
-    }
-  };
+  const handleBack = useSiteBack('/app');
 
   return (
     <div className="space-y-6 sm:space-y-8 text-left">
@@ -57,16 +44,16 @@ export const ProfilePage: React.FC = () => {
         </div>
       </div>
 
-      <div className="relative bg-[#121212] border border-white/5 rounded-2xl p-5 sm:p-8 overflow-hidden shadow-lg">
+      <div className="relative bg-[#121212] border border-white/5 rounded-2xl p-4 sm:p-6 overflow-hidden shadow-lg">
         <div className="relative z-10 flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden flex items-center justify-center shadow-xl shrink-0 select-none">
-            <AvatarRenderer avatarKey={currentAvatar} className="w-full h-full object-cover" />
+            <AvatarRenderer avatarKey={currentAvatar} />
           </div>
-          <div className="space-y-1 sm:space-y-1.5 text-center sm:text-left min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white truncate">
+          <div className="flex min-w-0 max-w-full flex-col items-center gap-1 sm:items-start sm:gap-1.5 text-center sm:text-left">
+            <h1 className="max-w-full text-2xl sm:text-3xl font-extrabold tracking-tight text-white truncate">
               {user?.username}
             </h1>
-            <p className="text-neutral-400 text-xs sm:text-sm flex items-center justify-center sm:justify-start gap-2 truncate">
+            <p className="max-w-full text-neutral-400 text-xs sm:text-sm flex items-center gap-2">
               <Mail className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
               <span className="truncate">{user?.email}</span>
             </p>
@@ -77,31 +64,12 @@ export const ProfilePage: React.FC = () => {
         </div>
       </div>
 
-      {/* FIXED PROFILE ICON SELECTOR (Netflix-style shiny vector mascots) */}
-      <div className="bg-[#141414] border border-white/5 rounded-2xl p-4 sm:p-6 shadow-lg space-y-3 sm:space-y-4">
+      <div className="bg-[#141414] border border-white/5 rounded-2xl p-4 sm:p-6 shadow-lg space-y-3 sm:space-y-4 text-center sm:text-left">
         <div>
           <h3 className="font-bold text-xs sm:text-sm text-white">Choose Profile Mascot</h3>
           <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5 sm:mt-1">Select one of five unique musical mascots.</p>
         </div>
-        <div className="flex gap-2.5 sm:gap-4 flex-wrap">
-          {Object.keys(avatarsMap).map((key) => {
-            const Component = avatarsMap[key];
-            return (
-              <button
-                key={key}
-                onClick={() => updateAvatar(key)}
-                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden flex items-center justify-center border transition-all cursor-pointer p-0.5 ${
-                  currentAvatar === key
-                    ? 'bg-neutral-800/60 border-white shadow-md scale-105'
-                    : 'bg-neutral-900/40 border-white/5 hover:bg-neutral-900/80 hover:border-white/10'
-                }`}
-                title={`Mascot ${key.replace('mascot', '')}`}
-              >
-                <Component className="w-full h-full object-cover rounded-lg" />
-              </button>
-            );
-          })}
-        </div>
+        <AvatarPicker value={currentAvatar} onChange={updateAvatar} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
@@ -176,7 +144,7 @@ export const ProfilePage: React.FC = () => {
           </div>
           <div className="space-y-2.5 sm:space-y-3">
             {playHistory.length > 0 ? (
-              playHistory.slice(0, 4).map((track, idx) => (
+              playHistory.map((track, idx) => (
                 <div
                   key={track.id + '-profile-' + idx}
                   className="flex items-center justify-between p-3 sm:p-3.5 bg-[#141414] hover:bg-neutral-800 border border-white/5 hover:border-white/10 rounded-xl transition-all group"
@@ -206,10 +174,10 @@ export const ProfilePage: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                     <span className="text-[10px] sm:text-xs text-neutral-500 font-medium">{formatDuration(track.duration)}</span>
+                    <TrackMenu track={track} />
                     <button
                       onClick={() => {
-                        setQueue(playHistory);
-                        playTrack(track);
+                        playTrack(track, playHistory);
                       }}
                       className="p-2 sm:p-2.5 bg-neutral-900 group-hover:bg-white border border-white/10 group-hover:border-white text-neutral-400 group-hover:text-black rounded-full shadow-md active:scale-95 transition-all cursor-pointer flex items-center justify-center"
                       title="Play Track"
@@ -228,7 +196,7 @@ export const ProfilePage: React.FC = () => {
 
       <div className="pt-6 border-t border-white/5 flex justify-end">
         <button
-          onClick={logout}
+          onClick={() => { navigate('/login', { replace: true }); void logout(); }}
           className="py-3 px-6 bg-[#141414] hover:bg-rose-950/20 hover:text-rose-400 border border-white/5 hover:border-rose-900/40 text-neutral-300 rounded-full text-xs font-bold tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
         >
           <LogOut className="w-4 h-4 shrink-0" />

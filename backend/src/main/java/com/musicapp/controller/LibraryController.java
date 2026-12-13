@@ -43,7 +43,7 @@ public class LibraryController {
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found: " + email));
+                .orElseThrow(() -> new java.util.NoSuchElementException("User not found: " + email));
     }
 
     private Map<String, Object> buildSuccessResponse(Object data) {
@@ -112,7 +112,7 @@ public class LibraryController {
     public ResponseEntity<Map<String, Object>> getPlaylistDetails(@PathVariable Long id) {
         User user = getCurrentUser();
         Playlist playlist = playlistRepository.findByIdAndUser(id, user)
-                .orElseThrow(() -> new RuntimeException("Playlist not found"));
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
         return ResponseEntity.ok(buildSuccessResponse(playlist));
     }
 
@@ -120,8 +120,9 @@ public class LibraryController {
     @Transactional
     public ResponseEntity<Map<String, Object>> renamePlaylist(@PathVariable Long id, @Valid @RequestBody PlaylistRequest request) {
         User user = getCurrentUser();
-        Playlist playlist = playlistRepository.findByIdAndUser(id, user)
-                .orElseThrow(() -> new RuntimeException("Playlist not found"));
+        Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, user)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
+        playlist.getTracks().size();
         playlist.setName(request.getName());
         Playlist saved = playlistRepository.save(playlist);
         return ResponseEntity.ok(buildSuccessResponse(saved));
@@ -131,18 +132,19 @@ public class LibraryController {
     @Transactional
     public ResponseEntity<Map<String, Object>> deletePlaylist(@PathVariable Long id) {
         User user = getCurrentUser();
-        Playlist playlist = playlistRepository.findByIdAndUser(id, user)
-                .orElseThrow(() -> new RuntimeException("Playlist not found"));
+        Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, user)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
         playlistRepository.delete(playlist);
         return ResponseEntity.ok(buildSuccessResponse("Playlist deleted successfully"));
     }
 
     @PostMapping("/playlists/{id}/tracks")
     @Transactional
-    public ResponseEntity<Map<String, Object>> addTrackToPlaylist(@PathVariable Long id, @Valid @RequestBody TrackRequest request) {
+    public ResponseEntity<Map<String, Object>> addTrackToPlaylist(@PathVariable Long id,
+            @RequestParam(required = false) Integer index, @Valid @RequestBody TrackRequest request) {
         User user = getCurrentUser();
-        Playlist playlist = playlistRepository.findByIdAndUser(id, user)
-                .orElseThrow(() -> new RuntimeException("Playlist not found"));
+        Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, user)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
 
         boolean alreadyExists = playlist.getTracks().stream()
                 .anyMatch(t -> t.getAudiusTrackId().equals(request.getAudiusTrackId()));
@@ -157,9 +159,9 @@ public class LibraryController {
         track.setArtistName(request.getArtistName());
         track.setDurationSeconds(request.getDurationSeconds());
         track.setCoverArtUrl(request.getCoverArtUrl());
-        track.setPosition(playlist.getTracks().size() + 1);
-
-        playlist.getTracks().add(track);
+        int size = playlist.getTracks().size();
+        playlist.getTracks().add(index == null ? size : Math.max(0, Math.min(size, index)), track);
+        updatePositions(playlist);
         Playlist saved = playlistRepository.save(playlist);
         return ResponseEntity.ok(buildSuccessResponse(saved));
     }
@@ -168,19 +170,44 @@ public class LibraryController {
     @Transactional
     public ResponseEntity<Map<String, Object>> removeTrackFromPlaylist(@PathVariable Long id, @PathVariable String trackId) {
         User user = getCurrentUser();
-        Playlist playlist = playlistRepository.findByIdAndUser(id, user)
-                .orElseThrow(() -> new RuntimeException("Playlist not found"));
+        Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, user)
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
 
         boolean removed = playlist.getTracks().removeIf(t -> t.getAudiusTrackId().equals(trackId));
         if (removed) {
-            for (int i = 0; i < playlist.getTracks().size(); i++) {
-                playlist.getTracks().get(i).setPosition(i + 1);
-            }
+            updatePositions(playlist);
             playlistRepository.save(playlist);
             return ResponseEntity.ok(buildSuccessResponse("Track removed and playlist reordered"));
         }
 
         return ResponseEntity.badRequest().body(Map.of("success", false, "error", Map.of("message", "Track not found in playlist")));
+    }
+
+    @PutMapping("/playlists/{id}/order")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> reorderTracks(@PathVariable Long id, @RequestBody List<String> ids) {
+        Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, getCurrentUser())
+                .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
+        List<PlaylistTrack> tracks = playlist.getTracks();
+        Map<String, Integer> positions = new HashMap<>();
+        for (int i = 0; i < ids.size(); i++) {
+            positions.put(ids.get(i), i);
+        }
+        if (ids.size() != tracks.size() || positions.size() != tracks.size()
+                || tracks.stream().anyMatch(t -> !positions.containsKey(t.getAudiusTrackId()))) {
+            return ResponseEntity.status(409).body(Map.of("success", false,
+                    "error", Map.of("message", "Playlist changed. Reload and try again.")));
+        }
+        tracks.sort(java.util.Comparator.comparingInt(t -> positions.get(t.getAudiusTrackId())));
+        updatePositions(playlist);
+        return ResponseEntity.ok(buildSuccessResponse(playlist));
+    }
+
+    private void updatePositions(Playlist playlist) {
+        List<PlaylistTrack> tracks = playlist.getTracks();
+        for (int i = 0; i < tracks.size(); i++) {
+            tracks.get(i).setPosition(i + 1);
+        }
     }
 
     // --- LISTENING HISTORY ---

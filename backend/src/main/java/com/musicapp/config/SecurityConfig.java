@@ -18,7 +18,6 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
-import java.util.Collections;
 
 @Configuration
 @EnableWebSecurity
@@ -39,6 +38,8 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(errors -> errors.authenticationEntryPoint(
+                (request, response, exception) -> response.setStatus(401)))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/", "/health", "/api/health").permitAll()
                 .requestMatchers("/api/auth/**").permitAll()
@@ -64,29 +65,13 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         
-        java.util.List<String> allowedPatterns = new java.util.ArrayList<>(Arrays.asList(
-            "http://localhost:*",
-            "http://127.0.0.1:*",
-            "https://sonexamusic.vercel.app",
-            "https://*.onrender.com"
-        ));
-        
-        if (allowedOrigins != null && !allowedOrigins.isEmpty()) {
-            for (String origin : allowedOrigins.split(",")) {
-                String trimmed = origin.trim();
-                if (!trimmed.isEmpty()) {
-                    String canonical = trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
-                    if (!allowedPatterns.contains(canonical)) {
-                        allowedPatterns.add(canonical);
-                    }
-                }
-            }
-        }
-        
-        configuration.setAllowedOriginPatterns(allowedPatterns);
+        configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .map(origin -> origin.replaceFirst("/$", ""))
+                .filter(origin -> !origin.isEmpty() && !origin.contains("*"))
+                .distinct().toList());
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Cache-Control"));
-        configuration.setExposedHeaders(Collections.singletonList("Set-Cookie"));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

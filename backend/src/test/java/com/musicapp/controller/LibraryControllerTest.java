@@ -5,6 +5,7 @@ import com.musicapp.dto.PlaylistRequest;
 import com.musicapp.dto.TrackRequest;
 import com.musicapp.entity.Favorite;
 import com.musicapp.entity.Playlist;
+import com.musicapp.entity.PlaylistTrack;
 import com.musicapp.entity.User;
 import com.musicapp.repository.FavoriteRepository;
 import com.musicapp.repository.ListeningHistoryRepository;
@@ -58,6 +59,28 @@ public class LibraryControllerTest {
 
     private User mockUser;
 
+    @Test
+    @WithMockUser(username = "test@example.com")
+    void playlistOrderRequiresAnExactPermutation() throws Exception {
+        Playlist playlist = new Playlist();
+        for (String id : List.of("a", "b")) {
+            PlaylistTrack track = new PlaylistTrack();
+            track.setAudiusTrackId(id);
+            playlist.getTracks().add(track);
+        }
+        when(playlistRepository.findForUpdateByIdAndUser(2L, mockUser)).thenReturn(Optional.of(playlist));
+        String url = "/api/library/playlists/2/order";
+        mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(List.of("b", "b"))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(List.of("b", "a"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tracks[0].audiusTrackId").value("b"))
+                .andExpect(jsonPath("$.data.tracks[0].position").value(1))
+                .andExpect(jsonPath("$.data.tracks[1].position").value(2));
+    }
+
     @BeforeEach
     public void setup() {
         mockUser = new User();
@@ -72,7 +95,7 @@ public class LibraryControllerTest {
     @Test
     public void testUnauthorizedWithoutAuth() throws Exception {
         mockMvc.perform(get("/api/library/favorites"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -103,6 +126,7 @@ public class LibraryControllerTest {
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.user").doesNotExist())
                 .andExpect(jsonPath("$.data.audiusTrackId").value("track1"));
     }
 

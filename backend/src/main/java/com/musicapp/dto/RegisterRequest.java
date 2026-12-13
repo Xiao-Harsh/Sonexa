@@ -8,6 +8,7 @@ public class RegisterRequest {
 
     @NotBlank(message = "Email is required")
     @Email(message = "Invalid email format")
+    @Size(max = 100)
     private String email;
 
     @NotBlank(message = "Username is required")
@@ -17,6 +18,12 @@ public class RegisterRequest {
     @NotBlank(message = "Password is required")
     @Size(min = 6, max = 100, message = "Password must be at least 6 characters")
     private String password;
+
+    @jakarta.validation.constraints.AssertTrue(message = "Password must fit within 72 UTF-8 bytes")
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isPasswordLengthValid() {
+        return password == null || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 72;
+    }
 
     public RegisterRequest() {}
 

@@ -1,78 +1,112 @@
-# 🎵 Sonexa - Web3 Decentralized Music Streaming Application
+# Sonexa — Decentralized Music Streaming Platform
 
-Sonexa is a full-stack, web-based music streaming platform powered by the **Audius Music Protocol**. Built with a **React 19 & Vite** frontend and a **Spring Boot 3** API Gateway, Sonexa utilizes **Upstash Redis caching** for low-latency request processing, automated **node failover routing**, and **TiDB Cloud** for secure user library persistence.
-
----
-
-## ✨ Core Features
-
-* 🔐 **User Authentication:** Secure registration and session management powered by Spring Security 6 and dual-token JSON Web Tokens (JWT).
-* 🔄 **Node Failover Routing:** Background scheduler queries Audius network bootstrap nodes every 10 minutes, caches active discovery instances in Redis, and automatically routes around offline nodes.
-* ⚡ **Low-Latency Caching:** Caches search results (10m), trending charts (15m), and track metadata (60m) in Redis to deliver instant playback under 5ms.
-* 🎧 **Persistent Player UI:** Expandable audio player with queue management, volume controls, and route-independent state persistence powered by Zustand and Framer Motion.
-* 📂 **Personal Library:** Save favorite tracks, create and reorder custom playlists, and track recent listening history.
+Sonexa is a full-stack web music streaming application powered by the **Audius Music Protocol**. It pairs a **React 19 + Vite** frontend with a **Spring Boot 3** API gateway, using **Redis** for low-latency response caching and healthy Audius node pooling, and **MySQL / TiDB Cloud** for persistent user libraries.
 
 ---
 
-## 🛠️ Technology Stack
+## Core Features
+
+* **User Authentication:** Registration, sign-in, silent token refresh, and logout backed by Spring Security 6, BCrypt password hashing, and dual-token JWTs (15-minute access token + 7-day `HttpOnly` refresh cookie).
+* **Audius Node Failover & Pooling:** `AudiusNodeScheduler` refreshes healthy HTTPS Audius discovery nodes in Redis every 30 minutes and falls back across candidate nodes if a node is unreachable.
+* **Redis Caching:** Caches search results (10 min), trending tracks (15 min), and track metadata (60 min) in Redis while degrading gracefully to live Audius queries if Redis is unavailable.
+* **Persistent Audio Player:** Route-independent playback, expandable Now Playing view, queue management, media session controls, and keyboard shortcuts powered by Zustand and Framer Motion.
+* **Personal Library:** Liked songs, custom playlists with track reordering, recently played history, and selectable profile mascots.
+
+---
+
+## Technology Stack
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 19, Vite, TypeScript, Tailwind CSS v4, Framer Motion, Lucide Icons, Zustand, Axios, React Router DOM v7 |
-| **Backend** | Java 21, Spring Boot 3.3.1, Spring Security 6, JJWT (JWT), Spring Data JPA, Hibernate 6, Maven |
-| **Databases** | TiDB Cloud / MySQL (Relational persistence), Upstash Redis (In-memory caching & node pool) |
-| **Decentralized API**| Audius Music Protocol |
+| **Frontend** | React 19, Vite 8, TypeScript, Tailwind CSS v4, Framer Motion, Lucide React, Zustand, Axios, React Router DOM v7 |
+| **Backend** | Java 17, Spring Boot 3.5.16, Spring Security 6, JJWT 0.13.0, Spring Data JPA, Hibernate, Spring Data Redis, Maven |
+| **Databases** | MySQL 8.0 / TiDB Cloud (relational persistence), Redis 7 / Upstash Redis (caching & discovery node pool) |
+| **Music Network** | Audius Music Protocol |
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 Sonexa/
-├── backend/       # Spring Boot 3 REST API Gateway, Security Configs, & Schedulers
-└── frontend/      # React 19 Single Page Application & Zustand Store
+├── backend/             # Spring Boot 3 REST API, security, Redis caching, & Audius client
+├── frontend/            # React 19 + Vite SPA
+├── docker-compose.yml   # Local full-stack container orchestration (MySQL, Redis, backend, frontend)
+└── render.yaml          # Render Blueprint deployment definition
 ```
 
 ---
 
-## 🚀 Quick Start Guide
+## Quick Start
 
 ### Prerequisites
-* **JDK 17+** (Java Development Kit)
-* **Node.js (v18+) & npm**
-* **MySQL / TiDB** & **Redis** (Local or Cloud instance)
+
+* **JDK 17+**
+* **Node.js 24+** and **npm**
+* **MySQL 8.0** (or TiDB Cloud) and **Redis 7** (or Upstash Redis)
+* *Or* **Docker** & **Docker Compose** for containerized startup
 
 ---
 
-### Setup Instructions
+### Option 1: Docker Compose
+
+1. Create a root `.env` file (or export the variables in your shell) with at least `DB_PASS` and `JWT_SECRET`:
+   ```ini
+   DB_PASS=your_mysql_password
+   JWT_SECRET=your_base64_48_byte_secret
+   ```
+   Generate a strong `JWT_SECRET` with:
+   ```bash
+   openssl rand -base64 48
+   ```
+2. Build and start all services (`mysql`, `redis`, `backend`, `frontend`):
+   ```bash
+   docker compose up --build
+   ```
+3. Access the application at `http://localhost` (backend API on `http://localhost:8080`, proxied through Nginx at `/api`).
+
+---
+
+### Option 2: Local Development
 
 #### 1. Database Initialization
-Create a MySQL database for the application (or use TiDB Cloud):
+
+Create a local MySQL database (or use TiDB Cloud):
+
 ```sql
 CREATE DATABASE music_player;
 ```
 
-#### 2. Backend Startup
-1. Navigate to the `backend/` directory:
+#### 2. Backend (`backend/`)
+
+1. Copy the environment template:
    ```bash
    cd backend
-   ```
-2. Copy the environment template:
-   ```bash
    cp .env.example .env
    ```
-3. Update `.env` with your database and Redis connection details:
+2. Update `backend/.env`:
    ```ini
    DB_HOST=localhost
    DB_PORT=3306
    DB_NAME=music_player
    DB_USER=root
    DB_PASS=your_password
-   
+   DB_USE_SSL=false
+   JPA_DDL_AUTO=update
+
    REDIS_HOST=localhost
    REDIS_PORT=6379
+   REDIS_PASS=
+   REDIS_SSL_ENABLED=false
+
+   # Generate with: openssl rand -base64 48
+   JWT_SECRET=your_generated_secret
+
+   AUDIUS_APP_NAME=Sonexa
+   CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
    ```
-4. Run the Spring Boot application:
+   > **Note:** Keep `JPA_DDL_AUTO=none` in production once your schema is provisioned.
+3. Run the Spring Boot server:
    * **Windows (PowerShell):**
      ```powershell
      .\mvnw.cmd spring-boot:run
@@ -81,50 +115,69 @@ CREATE DATABASE music_player;
      ```bash
      ./mvnw spring-boot:run
      ```
-   * *Server will start on `http://localhost:8080`*
+   * Backend runs on `http://localhost:8080`.
 
-#### 3. Frontend Startup
-1. Open a new terminal and navigate to `frontend/`:
+#### 3. Frontend (`frontend/`)
+
+1. Copy the environment template:
    ```bash
    cd frontend
-   ```
-2. Copy the environment template:
-   ```bash
    cp .env.example .env
    ```
-3. Install dependencies and start Vite dev server:
+2. Install dependencies and start the Vite dev server:
    ```bash
    npm install
    npm run dev
    ```
-   * *Application accessible at `http://localhost:5173`*
+   * Frontend runs on `http://localhost:5173` (pointing to `VITE_API_URL=http://localhost:8080/api`).
 
 ---
 
-## ☁️ Render Deployment (Blueprint)
+## Environment Variables Reference
 
-Sonexa is configured for seamless deployment on **[Render](https://render.com/)** using the included [`render.yaml`](render.yaml) Blueprint:
+### Backend (`backend/src/main/resources/application.yml`)
 
-1. **Deploying via Blueprint:**
-   - In Render Dashboard, click **New +** → **Blueprint**.
-   - Connect your Sonexa GitHub repository.
-   - Render automatically detects `render.yaml` and sets up both:
-     - **`sonexa-backend`**: Docker Web Service running Spring Boot 3 on Java 17.
-     - **`sonexa-frontend`**: Static Site running React 19 / Vite with automatic SPA routing.
-2. **Environment Variables:**
-   - Fill in your external **TiDB Cloud** credentials (`DB_HOST`, `DB_USER`, `DB_PASS`).
-   - Fill in your **Upstash Redis** credentials (`REDIS_HOST`, `REDIS_PASS`).
-   - `JWT_SECRET` is automatically generated by Render.
-   - Set `VITE_API_URL` to `https://sonexa-backend.onrender.com/api`.
-3. **Health Check:**
-   - Automatically probes `/health` ensuring zero-downtime deploys.
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `PORT` / `SERVER_PORT` | No | `8080` | HTTP server port (`10000` in Render) |
+| `DB_HOST` | No | `localhost` | MySQL / TiDB host |
+| `DB_PORT` | No | `3306` | Database port (`4000` for TiDB Cloud) |
+| `DB_NAME` | No | `music_player` | Database schema name |
+| `DB_USER` | No | `root` | Database username |
+| `DB_PASS` | Yes (prod) | *(empty)* | Database password |
+| `DB_USE_SSL` | No | `true` | Enable TLS for MySQL/TiDB (`false` for local MySQL) |
+| `JPA_DDL_AUTO` | No | `none` | Hibernate DDL mode (`update` for initial local setup, `none` in prod) |
+| `REDIS_HOST` | No | `localhost` | Redis / Upstash host |
+| `REDIS_PORT` | No | `6379` | Redis port |
+| `REDIS_PASS` | No | *(empty)* | Redis password (required for Upstash) |
+| `REDIS_SSL_ENABLED` | No | `true` | Enable TLS for Redis (`false` for local Redis) |
+| `JWT_SECRET` | **Yes** | *(none)* | 256-bit+ HMAC signing secret (`openssl rand -base64 48`) |
+| `AUDIUS_APP_NAME` | No | `MyWebMusicPlayer` | App identifier sent to Audius API |
+| `CORS_ALLOWED_ORIGINS` | No | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed frontend origins (no trailing slash or `*`) |
 
-## 🌐 Alternative Frontend Deployment (Vercel)
+### Frontend (`frontend/.env.example`)
 
-The React frontend can also be deployed to **[Vercel](https://vercel.com)**:
+| Variable | Required | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `VITE_API_URL` | No | `http://localhost:8080/api` | Backend API base URL baked into the Vite build |
 
-1. Import the repository in Vercel, set **Root Directory** to `frontend`.
-2. Build command: `npm run build` | Output directory: `dist`.
-3. Set environment variable: `VITE_API_URL = https://sonexa-backend.onrender.com/api`.
-4. [`frontend/vercel.json`](frontend/vercel.json) and [`frontend/public/_redirects`](frontend/public/_redirects) handle SPA client-side routing.
+---
 
+## Deployment
+
+### Render Blueprint (`render.yaml`)
+
+1. In the Render Dashboard, select **New +** → **Blueprint** and connect your repository.
+2. Render provisions:
+   * **`sonexa-backend`**: Docker Web Service (`backend/Dockerfile`, Java 17 JRE, port `10000`, health check at `/health`, `keepalive.sh` entrypoint).
+   * **`sonexa-frontend`**: Static Site (`npm ci && npm run build`, publishes `frontend/dist`, SPA rewrite `/*` → `/index.html`).
+3. Configure the `sync: false` environment variables in Render:
+   * Backend: `DB_HOST`, `DB_USER`, `DB_PASS`, `REDIS_HOST`, `REDIS_PASS`, `CORS_ALLOWED_ORIGINS` (`JWT_SECRET` is auto-generated).
+   * Frontend: `VITE_API_URL` set to your backend URL (e.g. `https://sonexa-backend.onrender.com/api`).
+
+### Vercel (Alternative Frontend Hosting)
+
+1. Import the repository in Vercel with **Root Directory** set to `frontend`.
+2. Build Command: `npm run build` | Output Directory: `dist`.
+3. Set `VITE_API_URL` to your deployed backend API URL (e.g. `https://sonexa-backend.onrender.com/api`).
+4. [`frontend/vercel.json`](frontend/vercel.json) handles SPA client-side routing rewrites.

@@ -1,34 +1,27 @@
+import axios from 'axios';
 import { create } from 'zustand';
 
-export interface Toast {
-  id: string;
-  message: string;
-  type: 'success' | 'info' | 'error';
-}
+type Failure = { kind: 'playback' | 'server'; message: string; retry?: () => void };
 
 interface ToastState {
-  toasts: Toast[];
-  showToast: (message: string, type?: 'success' | 'info' | 'error') => void;
-  dismissToast: (id: string) => void;
+  failure: Failure | null;
+  dismiss: () => void;
 }
 
-export const useToastStore = create<ToastState>((set) => ({
-  toasts: [],
-  showToast: (message, type = 'success') => {
-    const id = Math.random().toString(36).substring(2, 9);
-    set((state) => ({
-      toasts: [...state.toasts, { id, message, type }],
-    }));
-    
-    setTimeout(() => {
-      set((state) => ({
-        toasts: state.toasts.filter((t) => t.id !== id),
-      }));
-    }, 2800);
-  },
-  dismissToast: (id) => {
-    set((state) => ({
-      toasts: state.toasts.filter((t) => t.id !== id),
-    }));
-  },
+export const useToastStore = create<ToastState>(() => ({
+  failure: null,
+  dismiss: () => useToastStore.setState({ failure: null }),
 }));
+
+export function playbackFailure(message: string, retry?: () => void) {
+  useToastStore.setState({ failure: { kind: 'playback', message, retry } });
+}
+
+export function reportServerFailure(error: unknown) {
+  if (!axios.isAxiosError(error) || axios.isCancel(error) || useToastStore.getState().failure) return;
+  const status = error.response?.status;
+  if (status ? status < 500 : !['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code ?? '')) return;
+  const message = status ? 'Sonexa is temporarily unavailable. Try again shortly.'
+    : 'Couldn’t reach Sonexa. Check your connection and try again.';
+  useToastStore.setState({ failure: { kind: 'server', message } });
+}

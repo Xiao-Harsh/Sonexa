@@ -15,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -118,8 +117,7 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public ResponseEntity<Map<String, Object>> refresh(
-            HttpServletRequest request,
-            HttpServletResponse response) {
+            HttpServletRequest request) {
 
         String refreshToken = null;
         if (request.getCookies() != null) {
@@ -133,7 +131,8 @@ public class AuthController {
 
         Map<String, Object> responseBody = new HashMap<>();
 
-        if (refreshToken == null || jwtUtil.isTokenExpired(refreshToken)) {
+        String email = jwtUtil.refreshSubject(refreshToken);
+        if (email == null) {
             responseBody.put("success", false);
             responseBody.put("data", null);
             Map<String, String> error = new HashMap<>();
@@ -142,7 +141,6 @@ public class AuthController {
             return ResponseEntity.status(401).body(responseBody);
         }
 
-        String email = jwtUtil.extractEmail(refreshToken);
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BadCredentialsException("Invalid refresh token"));
 

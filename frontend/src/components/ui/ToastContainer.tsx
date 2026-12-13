@@ -1,26 +1,24 @@
-import React from 'react';
+import { useEffect } from 'react';
+import { XCircle } from 'lucide-react';
 import { useToastStore } from '../../store/toastStore';
-import { CheckCircle, Info, XCircle } from 'lucide-react';
 
-export const ToastContainer: React.FC = () => {
-  const toasts = useToastStore((state) => state.toasts);
+export function ToastContainer() {
+  const { failure, dismiss } = useToastStore();
+  useEffect(() => {
+    if (!failure) return;
+    const timer = setTimeout(dismiss, failure.retry ? 6500 : 4500);
+    return () => clearTimeout(timer);
+  }, [failure, dismiss]);
 
-  if (toasts.length === 0) return null;
-
+  if (!failure) return null;
   return (
-    <div className="fixed top-6 right-4 sm:right-6 z-[200] flex flex-col gap-2.5 pointer-events-none select-none w-full max-w-xs sm:max-w-sm">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className="flex items-center gap-3 px-4 py-3 bg-neutral-900/95 border border-white/10 backdrop-blur-md rounded-2xl shadow-2xl shadow-black/50 text-neutral-100 text-xs font-semibold tracking-wide animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-auto"
-        >
-          {toast.type === 'success' && <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />}
-          {toast.type === 'error' && <XCircle className="w-4 h-4 text-rose-500 shrink-0" />}
-          {toast.type === 'info' && <Info className="w-4 h-4 text-indigo-400 shrink-0" />}
-          
-          <span className="truncate flex-1">{toast.message}</span>
-        </div>
-      ))}
+    <div role="alert" className="fixed top-6 right-4 sm:right-6 z-[300] flex items-center gap-3 w-[calc(100vw-2rem)] max-w-sm px-4 py-3 bg-neutral-900/95 border border-white/10 rounded-2xl shadow-2xl text-neutral-100 text-xs font-semibold animate-in fade-in slide-in-from-top-3 duration-200">
+      <XCircle className="size-4 text-rose-500 shrink-0" />
+      <span className="min-w-0 break-words flex-1">{failure.message}</span>
+      {failure.retry && <button className="underline p-1" onClick={() => {
+        dismiss();
+        failure.retry?.();
+      }}>Retry</button>}
     </div>
   );
-};
+}

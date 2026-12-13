@@ -1,5 +1,5 @@
+import { useSiteNavigate } from '../hooks/useSiteNavigate';
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Home, Compass, Library, Shuffle, Music2, Sparkles } from 'lucide-react';
 import { musicApi } from '../api/musicApi';
@@ -73,7 +73,7 @@ const LOOP_MS = 46000; // 46s for ultra-smooth, slow cinematic floating motion
 const SPAN_RAD = (168 * Math.PI) / 180; // 168 degrees total orbital span
 
 export const LandingPage: React.FC = () => {
-  const navigate = useNavigate();
+  const navigate = useSiteNavigate();
   const playTrack = usePlayerStore((state) => state.playTrack);
 
   // Dynamic live track state from API
@@ -385,10 +385,14 @@ export const LandingPage: React.FC = () => {
     setHoveredCard(null);
   }, []);
 
+  const playRequest = useRef(0);
+  useEffect(() => () => { playRequest.current++; }, []);
+
   // Play card action
   const handlePlayCard = useCallback(
     async (card: CardItem, e: React.MouseEvent) => {
       e.stopPropagation();
+      const request = ++playRequest.current;
       if (card.trackObj) {
         playTrack(card.trackObj);
         navigate('/app');
@@ -398,10 +402,12 @@ export const LandingPage: React.FC = () => {
       try {
         const query = card.genre || card.title;
         const tracks = await musicApi.searchTracks(query, 5);
+        if (request !== playRequest.current) return;
         if (tracks && tracks.length > 0) {
           playTrack(tracks[0]);
         } else {
           const trending = await musicApi.getTrendingTracks('', 5);
+          if (request !== playRequest.current) return;
           if (trending && trending.length > 0) {
             playTrack(trending[0]);
           }
@@ -409,13 +415,14 @@ export const LandingPage: React.FC = () => {
       } catch (err) {
         console.warn('Could not auto-start fallback track:', err);
       }
-      navigate('/app');
+      if (request === playRequest.current) navigate('/app');
     },
     [navigate, playTrack]
   );
 
   // Random Song click action from Landing Navbar
   const handleRandomPlay = useCallback(async () => {
+    const request = ++playRequest.current;
     try {
       let candidateTracks: Track[] = [];
       const liveCardsTracks = cards.map((c) => c.trackObj).filter(Boolean) as Track[];
@@ -423,17 +430,17 @@ export const LandingPage: React.FC = () => {
         candidateTracks = liveCardsTracks;
       } else {
         candidateTracks = await musicApi.getTrendingTracks('', 20);
+        if (request !== playRequest.current) return;
       }
 
       if (candidateTracks && candidateTracks.length > 0) {
-        usePlayerStore.getState().setQueue(candidateTracks);
         const randomIndex = Math.floor(Math.random() * candidateTracks.length);
-        playTrack(candidateTracks[randomIndex]);
+        playTrack(candidateTracks[randomIndex], candidateTracks);
       }
     } catch (err) {
       console.warn('Random play navigation error:', err);
     }
-    navigate('/app');
+    if (request === playRequest.current) navigate('/app');
   }, [cards, navigate, playTrack]);
 
   // Shared Card Inner Markup (Clean, responsive badges & titles)

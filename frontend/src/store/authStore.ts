@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { useToastStore } from './toastStore';
+import { usePlayerStore } from './playerStore';
 import axiosClient from '../api/axiosClient';
 
 interface User {
@@ -12,14 +14,32 @@ interface AuthState {
   user: User | null;
   accessToken: string | null;
   isAuthenticated: boolean;
+  checkedSession: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<boolean>;
-  setAccessToken: (token: string | null) => void;
-  setUser: (user: User | null) => void;
   updateAvatar: (avatar: string) => void;
+}
+
+const signedOut = { user: null, accessToken: null, isAuthenticated: false };
+let refreshing: Promise<boolean> | null = null;
+let sessionVersion = 0;
+
+function invalidateRefresh() {
+  sessionVersion++;
+  refreshing = null;
+}
+
+function sessionData({ user, accessToken }: { user: User; accessToken: string }) {
+  let avatar = 'mascot1';
+  try {
+    avatar = localStorage.getItem(`sonexa:avatar:${user.username}`) || avatar;
+  } catch {
+    // Storage may be unavailable in private browsing.
+  }
+  return { user: { ...user, avatar }, accessToken, isAuthenticated: true };
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -27,21 +47,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   accessToken: null,
   isAuthenticated: false,
   isLoading: false,
+  checkedSession: false,
 
   login: async (email, password) => {
     set({ isLoading: true });
     try {
       const response = await axiosClient.post('/auth/login', { email, password });
       if (response.data && response.data.success) {
-        const { accessToken, user } = response.data.data;
-        const localAvatar = localStorage.getItem(`sonexa:avatar:${user.username}`) || 'mascot1';
-        const userWithAvatar = { ...user, avatar: localAvatar };
-        set({
-          accessToken,
-          user: userWithAvatar,
-          isAuthenticated: true,
-          isLoading: false,
-        });
+        invalidateRefresh();
+        set({ ...sessionData(response.data.data), isLoading: false, checkedSession: true });
       } else {
         throw new Error(response.data.error?.message || 'Login failed');
       }
@@ -68,96 +82,51 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    invalidateRefresh();
+    usePlayerStore.getState().stopAndClose();
+    useToastStore.getState().dismiss();
     set({ isLoading: true });
     try {
       await axiosClient.post('/auth/logout');
     } catch (error) {
       console.error('Logout error on backend:', error);
     } finally {
-      set({
-        user: null,
-        accessToken: null,
-        isAuthenticated: false,
-        isLoading: false,
-      });
+      set({ ...signedOut, isLoading: false, checkedSession: true });
     }
   },
 
-  refreshSession: async () => {
-    try {
-      const response = await axiosClient.post('/auth/refresh');
-      if (response.data && response.data.success) {
-        const { accessToken, user } = response.data.data;
-        const decodedUser = user || decodeUserFromToken(accessToken);
-        if (decodedUser) {
-          const localAvatar = localStorage.getItem(`sonexa:avatar:${decodedUser.username}`) || 'mascot1';
-          decodedUser.avatar = localAvatar;
-        }
-        set({
-          accessToken,
-          user: decodedUser,
-          isAuthenticated: true,
-        });
-        return true;
+  refreshSession: () => {
+    if (refreshing) return refreshing;
+    const version = sessionVersion;
+    refreshing = axiosClient.post('/auth/refresh').then(({ data }) => {
+      if (version !== sessionVersion || !data.success) return false;
+      const session = sessionData(data.data);
+      const current = get().user;
+      if (current?.avatar && current.id === session.user.id && current.username === session.user.username) {
+        session.user.avatar = current.avatar;
       }
-      set({
-        user: null,
-        accessToken: null,
-        isAuthenticated: false,
-      });
+      set(session);
+      return true;
+    }).catch(() => {
+      if (version === sessionVersion) set(signedOut);
       return false;
-    } catch {
-      set({
-        user: null,
-        accessToken: null,
-        isAuthenticated: false,
-      });
-      return false;
-    }
-  },
-
-  setAccessToken: (token) => {
-    const decodedUser = token ? decodeUserFromToken(token) : null;
-    if (decodedUser) {
-      const localAvatar = localStorage.getItem(`sonexa:avatar:${decodedUser.username}`) || 'mascot1';
-      decodedUser.avatar = localAvatar;
-    }
-    set({
-      accessToken: token,
-      ...(decodedUser ? { user: decodedUser, isAuthenticated: true } : {}),
+    }).finally(() => {
+      if (version === sessionVersion) {
+        refreshing = null;
+        set({ checkedSession: true });
+      }
     });
-  },
-
-  setUser: (user) => {
-    if (user) {
-      const localAvatar = localStorage.getItem(`sonexa:avatar:${user.username}`) || 'mascot1';
-      user.avatar = localAvatar;
-    }
-    set({ user, isAuthenticated: user !== null });
+    return refreshing;
   },
 
   updateAvatar: (avatar) => {
     const { user } = get();
-    if (user) {
+    if (!user || user.avatar === avatar) return;
+    set({ user: { ...user, avatar } });
+    try {
       localStorage.setItem(`sonexa:avatar:${user.username}`, avatar);
-      set({ user: { ...user, avatar } });
+    } catch {
+      // Keep the selection in memory when browser storage is blocked.
     }
   }
 }));
-
-const decodeUserFromToken = (token: string): User | null => {
-  try {
-    const parts = token.split('.');
-    if (parts.length === 3) {
-      const payload = JSON.parse(atob(parts[1]));
-      return {
-        id: payload.userId,
-        email: payload.sub,
-        username: payload.username,
-      };
-    }
-  } catch (e) {
-    console.error('Failed to decode JWT token:', e);
-  }
-  return null;
-};

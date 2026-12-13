@@ -1,7 +1,8 @@
 export const getSearchHistory = (): string[] => {
   try {
     const history = localStorage.getItem('sonexa_search_history');
-    return history ? JSON.parse(history) : [];
+    const entries = history ? JSON.parse(history) : [];
+    return Array.isArray(entries) ? entries.filter(item => typeof item === 'string').slice(0, 5) : [];
   } catch (e) {
     console.error('Failed to read search history', e);
     return [];
@@ -29,3 +30,11 @@ export const clearSearchHistory = () => {
     console.error('Failed to clear search history', e);
   }
 };
+
+export function removeSearchQuery(query: string) {
+  const entries = getSearchHistory().filter(item => item !== query);
+  try {
+    localStorage.setItem('sonexa_search_history', JSON.stringify(entries));
+  } catch { /* Keep the in-memory list usable. */ }
+  return entries;
+}

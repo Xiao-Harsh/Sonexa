@@ -1,6 +1,6 @@
 package com.musicapp.scheduler;
 
-import jakarta.annotation.PostConstruct;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 @Component
+@ConditionalOnProperty(name = "audius.discovery.enabled", matchIfMissing = true)
 public class AudiusNodeScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(AudiusNodeScheduler.class);
@@ -27,25 +28,16 @@ public class AudiusNodeScheduler {
         this.redisTemplate = redisTemplate;
     }
 
-    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
-    public void init() {
-        Thread thread = new Thread(this::refreshNodePool, "audius-node-refresher");
-        thread.setDaemon(true);
-        thread.start();
-    }
-
-    @Scheduled(fixedRate = 1800000)
+    @Scheduled(fixedDelay = 1800000)
     public void refreshNodePool() {
         log.info("Refreshing Audius healthy node pool...");
         try {
-            Map<String, Object> response = restTemplate.getForObject(BOOTSTRAP_URL, Map.class);
-            if (response != null && response.containsKey("data")) {
-                @SuppressWarnings("unchecked")
-                List<String> rawNodes = (List<String>) response.get("data");
+            Map<?, ?> response = restTemplate.getForObject(BOOTSTRAP_URL, Map.class);
+            if (response != null && response.get("data") instanceof List<?> rawNodes) {
                 List<String> httpsNodes = new ArrayList<>();
 
-                for (String node : rawNodes) {
-                    if (node.startsWith("https://")) {
+                for (Object entry : rawNodes) {
+                    if (entry instanceof String node && node.startsWith("https://")) {
                         httpsNodes.add(node);
                     }
                 }

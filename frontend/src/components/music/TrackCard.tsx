@@ -1,3 +1,4 @@
+import { Artist, PlayingMark, TrackMenu } from './TrackActions';
 import React from 'react';
 import type { Track } from '../../api/musicApi';
 import { Play, Music } from 'lucide-react';
@@ -30,8 +31,9 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay }) => {
         )}
 
         {/* Hover / Active Play Button */}
-        <div className="absolute inset-0 z-20 bg-neutral-950/40 opacity-0 md:group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
+        <div className="absolute inset-0 z-20 bg-neutral-950/40 opacity-0 group-focus-within:opacity-100 md:group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
           <button
+            aria-label={'Play ' + track.title}
             onClick={(e) => {
               e.stopPropagation();
               onPlay?.(track);
@@ -41,6 +43,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay }) => {
             <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current ml-0.5" />
           </button>
         </div>
+        <div className="absolute left-2 bottom-2 z-20"><PlayingMark track={track} /></div>
       </div>
 
       {/* Name */}
@@ -48,13 +51,15 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay }) => {
         <h3 className="font-semibold text-xs sm:text-sm text-neutral-100 truncate w-full text-left" title={track.title || 'Untitled Track'}>
           {track.title || 'Untitled Track'}
         </h3>
+        <div className="text-xs mt-1 text-neutral-400"><Artist track={track} /></div>
       </div>
 
       {/* Genre */}
-      <div className="flex items-center justify-start pt-1.5 sm:pt-2 border-t border-neutral-800/40 text-[9px] sm:text-[10px] text-neutral-400 font-medium">
+      <div className="flex items-center justify-between gap-1 pt-1 border-t border-neutral-800/40 text-[9px] sm:text-[10px] text-neutral-400 font-medium">
         <span className="uppercase tracking-wider px-1.5 sm:px-2 py-0.5 bg-neutral-800/60 rounded-md truncate max-w-full">
           {track.genre || 'Music'}
         </span>
+        <TrackMenu track={track} />
       </div>
     </div>
   );

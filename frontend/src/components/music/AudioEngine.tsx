@@ -1,290 +1,206 @@
-import React, { useEffect, useRef } from 'react';
+import { useMediaControls } from '../../hooks/useMediaControls';
+import { useEffect, useRef } from 'react';
+import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
 import { useLibraryStore } from '../../store/libraryStore';
+import { useAuthStore } from '../../store/authStore';
+import { playbackFailure, useToastStore } from '../../store/toastStore';
 
-export const AudioEngine: React.FC = () => {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const fadeIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const lastTrackIdRef = useRef<string | null>(null);
-  const fallbackIndexRef = useRef<number>(0);
-  const errorRetryCountRef = useRef<number>(0);
+const getStreamCandidates = (track: Track): string[] => {
+  const id = encodeURIComponent(track.id);
+  const candidates: string[] = [];
+  const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
 
-  const {
-    queue,
-    currentTrackIndex,
-    isPlaying,
-    currentTime,
-    userSeekTime,
-    volume,
-    isMuted,
-    setIsPlaying,
-    nextTrack,
-    setDuration,
-    sleepTimerRemaining,
-    setSleepTimer,
-  } = usePlayerStore();
+  // 1. Backend stream route (with fallback to healthy node)
+  candidates.push(`${baseURL}/music/track/${id}/stream`);
 
-  const currentTrack = queue[currentTrackIndex];
+  // 2. Direct Audius official stream redirect
+  candidates.push(`https://api.audius.co/v1/tracks/${id}/stream?app_name=MyWebMusicPlayer`);
 
-  // Helper to build list of candidate stream URLs for the current track
-  const getStreamCandidates = (track: typeof currentTrack): string[] => {
-    if (!track) return [];
-    const candidates: string[] = [];
-    const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
+  // 3. Direct track stream url if present in track metadata
+  if (track.stream?.url?.startsWith('https://')) {
+    candidates.push(track.stream.url);
+  }
 
-    // 1. Backend stream route (with fallback to healthy node)
-    candidates.push(`${baseURL}/music/track/${track.id}/stream`);
-
-    // 2. Direct Audius official stream redirect
-    candidates.push(`https://api.audius.co/v1/tracks/${track.id}/stream?app_name=MyWebMusicPlayer`);
-
-    // 3. Direct track stream url if present in track metadata
-    if (track.stream?.url) {
-      candidates.push(track.stream.url);
-    }
-
-    // 4. Any direct mirror stream URLs if available
-    if (track.stream?.mirrors && Array.isArray(track.stream.mirrors)) {
-      track.stream.mirrors.forEach((mirror) => {
-        if (mirror && track.stream?.url) {
-          try {
-            const originalUrl = new URL(track.stream.url);
-            const mirrorUrl = new URL(mirror);
-            originalUrl.protocol = mirrorUrl.protocol;
-            originalUrl.host = mirrorUrl.host;
-            candidates.push(originalUrl.toString());
-          } catch {
-            // Ignore malformed mirror URLs
-          }
+  // 4. Any direct mirror stream URLs if available
+  if (track.stream?.mirrors && Array.isArray(track.stream.mirrors)) {
+    track.stream.mirrors.forEach((mirror) => {
+      if (typeof mirror === 'string' && mirror.startsWith('https://') && track.stream?.url) {
+        try {
+          const originalUrl = new URL(track.stream.url);
+          const mirrorUrl = new URL(mirror);
+          originalUrl.protocol = mirrorUrl.protocol;
+          originalUrl.host = mirrorUrl.host;
+          candidates.push(originalUrl.toString());
+        } catch {
+          // Ignore malformed mirror URLs
         }
-      });
-    }
-
-    return candidates;
-  };
-
-  // Cleanup fade interval on unmount
-  useEffect(() => {
-    return () => {
-      if (fadeIntervalRef.current) {
-        clearInterval(fadeIntervalRef.current);
       }
-    };
-  }, []);
+    });
+  }
 
-  // Handle Sleep Timer Countdown
+  return [...new Set(candidates)].slice(0, 6);
+};
+
+export const AudioEngine = () => {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const failures = useRef(0);
+  const track = usePlayerStore(state => state.queue[state.currentTrackIndex]);
+  const isPlaying = usePlayerStore(state => state.isPlaying);
+  const userSeekTime = usePlayerStore(state => state.userSeekTime);
+  useMediaControls();
+  const sleepUntil = usePlayerStore(s => s.sleepUntil);
+  const { setSleepTimer, setIsPlaying, setDuration, nextTrack } = usePlayerStore.getState();
+
   useEffect(() => {
-    if (sleepTimerRemaining === null) return;
-
-    if (sleepTimerRemaining <= 0) {
+    if (typeof sleepUntil !== 'number') return;
+    const timeout = setTimeout(() => {
       setIsPlaying(false);
       setSleepTimer(null);
+    }, Math.max(0, sleepUntil - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [sleepUntil, setSleepTimer, setIsPlaying]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !track) {
+      failures.current = 0;
       return;
     }
 
-    const timer = setTimeout(() => {
-      setSleepTimer(sleepTimerRemaining - 1);
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [sleepTimerRemaining, setSleepTimer, setIsPlaying]);
-
-  // Handle Volume & Mute changes directly when not fading
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    
-    if (!fadeIntervalRef.current) {
-      audio.volume = isMuted ? 0 : volume;
-    }
-    audio.muted = isMuted;
-  }, [volume, isMuted]);
-
-  // Unified playback & track change handler with smooth fading
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
+    const sources = getStreamCandidates(track);
+    let index = 0;
+    let logged = false;
+    let fade: ReturnType<typeof setInterval> | undefined;
+    // Keep the brief entrance ramp independent of device sound controls.
     const fadeIn = () => {
-      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
-      
-      const targetVolume = isMuted ? 0 : volume;
-      let currentVol = audio.volume;
-      const step = 0.05;
-
-      fadeIntervalRef.current = setInterval(() => {
-        currentVol = Math.min(targetVolume, currentVol + step);
-        audio.volume = currentVol;
-        if (currentVol >= targetVolume) {
-          audio.volume = targetVolume;
-          if (fadeIntervalRef.current) {
-            clearInterval(fadeIntervalRef.current);
-            fadeIntervalRef.current = null;
-          }
-        }
-      }, 20);
+      clearInterval(fade);
+      const started = performance.now();
+      fade = setInterval(() => {
+        const fraction = Math.min(1, (performance.now() - started) / 150);
+        audio.volume = fraction;
+        if (fraction === 1) clearInterval(fade);
+      }, 16);
     };
+    setDuration(track.duration || 0);
+    audio.src = sources[index];
+    const resume = usePlayerStore.getState().currentTime;
+    if (resume > 0) audio.currentTime = resume;
 
-    const fadeOut = (onComplete: () => void) => {
-      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
-
-      let currentVol = audio.volume;
-      const step = 0.05;
-
-      fadeIntervalRef.current = setInterval(() => {
-        currentVol = Math.max(0, currentVol - step);
-        audio.volume = currentVol;
-        if (currentVol <= 0) {
-          audio.volume = 0;
-          if (fadeIntervalRef.current) {
-            clearInterval(fadeIntervalRef.current);
-            fadeIntervalRef.current = null;
-          }
-          onComplete();
-        }
-      }, 20);
-    };
-
-    // Case 1: No track selected
-    if (!currentTrack) {
-      if (fadeIntervalRef.current) clearInterval(fadeIntervalRef.current);
-      audio.src = '';
-      lastTrackIdRef.current = null;
-      fallbackIndexRef.current = 0;
-      errorRetryCountRef.current = 0;
-      return;
-    }
-
-    // Case 2: Track source changed
-    if (lastTrackIdRef.current !== currentTrack.id) {
-      fallbackIndexRef.current = 0;
-      errorRetryCountRef.current = 0;
-      const candidates = getStreamCandidates(currentTrack);
-      const initialSrc = candidates[0] || '';
-
-      const switchSrcAndPlay = () => {
-        audio.src = initialSrc;
-        audio.load();
-        lastTrackIdRef.current = currentTrack.id;
-
-        if (isPlaying) {
-          audio.volume = 0;
-          audio.play().then(() => {
-            fadeIn();
-          }).catch((err) => {
-            console.warn('Playback interrupted:', err);
-            // Don't disable isPlaying on browser autoplay restrictions, keep ready
-          });
-        } else {
-          audio.volume = isMuted ? 0 : volume;
-        }
-      };
-
-      // Fade out previous track if currently playing
-      if (audio.src && !audio.paused) {
-        fadeOut(() => {
-          switchSrcAndPlay();
-        });
-      } else {
-        switchSrcAndPlay();
+    const onPlaying = () => {
+      const alerts = useToastStore.getState();
+      if (alerts.failure?.kind === 'playback') alerts.dismiss();
+      usePlayerStore.setState({ buffering: false, failed: false });
+      if (audio.volume === 0) fadeIn();
+      failures.current = 0;
+      if (!logged && useAuthStore.getState().isAuthenticated) {
+        logged = true;
+        void useLibraryStore.getState().logHistory(track);
       }
+    };
 
-      // Log to history
-      useLibraryStore.getState().logHistory(currentTrack);
-      return;
-    }
-
-    // Case 3: Play/Pause state toggled (same track)
-    if (isPlaying) {
-      if (audio.paused) {
+    const onError = () => {
+      const state = usePlayerStore.getState();
+      if (!audio.error || !state.isPlaying || state.queue[state.currentTrackIndex] !== track) return;
+      if (++index < sources.length) {
+        const position = audio.currentTime || state.currentTime;
+        audio.src = sources[index];
+        if (position > 0) audio.currentTime = position;
         audio.volume = 0;
-        audio.play().then(() => {
-          fadeIn();
-        }).catch((err) => {
-          console.warn('Play request failed:', err);
-        });
+        startPlayback(audio);
+        return;
+      }
+      if (++failures.current >= state.queue.length || !navigator.onLine ||
+          (state.currentTrackIndex === state.queue.length - 1 && state.isRepeat !== 'all')) {
+        playbackFailure('Unable to play ' + track.title, () => usePlayerStore.getState().playTrack(track));
+        failures.current = 0;
+        index = 0;
+        audio.src = sources[0];
+        if (state.currentTime > 0) audio.currentTime = state.currentTime;
+        usePlayerStore.setState({ isPlaying: false, failed: true, buffering: false });
       } else {
-        fadeIn();
+        nextTrack();
       }
-    } else {
-      if (!audio.paused) {
-        fadeOut(() => {
-          audio.pause();
-        });
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTrack, isPlaying]);
+    };
 
-  // Handle Explicit User Seeking
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('error', onError);
+    return () => {
+      clearInterval(fade);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('error', onError);
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    };
+  }, [track, nextTrack, setDuration]);
+
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-
-    if (userSeekTime !== null) {
-      audio.currentTime = userSeekTime;
-      usePlayerStore.setState({ userSeekTime: null });
+    if (!audio || !track) return;
+    if (!isPlaying) {
+      usePlayerStore.setState({ buffering: false });
+      audio.pause();
+      return;
     }
-  }, [userSeekTime, currentTime]);
-
-  const handleTimeUpdate = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    usePlayerStore.setState({ currentTime: audio.currentTime });
-  };
-
-  const handleLoadedMetadata = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    setDuration(audio.duration);
-  };
-
-  const handleEnded = () => {
-    nextTrack();
-  };
-
-  // Robust Error Handler: Automatic stream failover to fallback mirror, or skip to next track
-  const handleError = () => {
-    const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
-
-    const candidates = getStreamCandidates(currentTrack);
-    fallbackIndexRef.current += 1;
-
-    if (fallbackIndexRef.current < candidates.length) {
-      const nextCandidate = candidates[fallbackIndexRef.current];
-      console.warn(
-        `Stream error on track "${currentTrack.title}". Trying fallback stream (${fallbackIndexRef.current + 1}/${candidates.length}): ${nextCandidate}`
-      );
-      audio.src = nextCandidate;
+    usePlayerStore.setState({ buffering: true });
+    if (audio.error) {
+      const position = usePlayerStore.getState().currentTime;
       audio.load();
-      if (isPlaying) {
-        audio.play().catch((err) => {
-          console.warn('Fallback stream play attempt failed:', err);
-        });
-      }
-    } else {
-      // All fallback stream candidate URLs failed for this track
-      errorRetryCountRef.current += 1;
-      console.error(
-        `Unable to play track "${currentTrack.title}". All stream mirrors exhausted. Auto-skipping to next song.`
-      );
-      
-      // Auto skip to next track so music never stops
-      setTimeout(() => {
-        nextTrack();
-      }, 500);
+      if (position > 0) audio.currentTime = position;
     }
-  };
+    audio.volume = 0;
+    startPlayback(audio);
+  }, [track, isPlaying]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || userSeekTime === null) return;
+    audio.currentTime = userSeekTime;
+    usePlayerStore.setState({ userSeekTime: null });
+  }, [userSeekTime]);
 
   return (
     <audio
       ref={audioRef}
-      onTimeUpdate={handleTimeUpdate}
-      onLoadedMetadata={handleLoadedMetadata}
-      onEnded={handleEnded}
-      onError={handleError}
-      preload="auto"
+      onWaiting={() => {
+        if (usePlayerStore.getState().isPlaying) usePlayerStore.setState({ buffering: true });
+      }}
+      onTimeUpdate={({ currentTarget }) => {
+        if (currentTarget.readyState > 0 && !currentTarget.ended && !currentTarget.error) {
+          usePlayerStore.setState({ currentTime: currentTarget.currentTime });
+        }
+      }}
+      onDurationChange={({ currentTarget }) => {
+        if (Number.isFinite(currentTarget.duration)) setDuration(currentTarget.duration);
+      }}
+      onEnded={({ currentTarget }) => {
+        const state = usePlayerStore.getState();
+        if (!state.isPlaying) return;
+        if (state.sleepUntil === 'end') {
+          setSleepTimer(null);
+          setIsPlaying(false);
+          state.seekTo(0);
+          return;
+        }
+        if (state.isRepeat !== 'one') nextTrack();
+        const next = usePlayerStore.getState();
+        if (next.isPlaying && next.queue[next.currentTrackIndex] === track) {
+          currentTarget.currentTime = 0;
+          startPlayback(currentTarget);
+        }
+      }}
+      preload="metadata"
     />
   );
 };
+
+function startPlayback(audio: HTMLAudioElement) {
+  const source = audio.src;
+  audio.play().catch(error => {
+    // Media errors go through the source fallback handler.
+    if (!usePlayerStore.getState().isPlaying || audio.src !== source || audio.error || error.name === 'AbortError') return;
+    usePlayerStore.setState({ isPlaying: false, failed: true, buffering: false });
+    playbackFailure('Playback interrupted. Press play to retry.');
+  });
+}

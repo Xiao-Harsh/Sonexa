@@ -28,6 +28,8 @@ spring:
 
   data:
     redis:
+      connect-timeout: 2s
+      timeout: 2s
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASS:}
@@ -35,7 +37,7 @@ spring:
         enabled: ${REDIS_SSL_ENABLED:true}
 
 jwt:
-  secret: ${JWT_SECRET:5367566B59703373367639792F423F4528482B4D6251655468576D5A71347437}
+  secret: ${JWT_SECRET}
   access-expiration: 900000     # 15 minutes (in milliseconds)
   refresh-expiration: 604800000 # 7 days (in milliseconds)
 
