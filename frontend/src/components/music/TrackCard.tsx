@@ -22,6 +22,9 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay }) => {
           <img
             src={artworkUrl}
             alt={track.title || 'Track'}
+            width={300}
+            height={300}
+            decoding="async"
             className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-300 relative z-10"
             loading="lazy"
             onError={(e) => {

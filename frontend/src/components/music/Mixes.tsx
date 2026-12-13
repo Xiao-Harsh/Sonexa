@@ -23,6 +23,7 @@ export function Mixes({ compact = false }: { compact?: boolean }) {
     ...defaults,
   ].slice(0, compact ? 3 : 4), [first, second, compact]);
   const [mixes, setMixes] = useState<Mix[]>([]);
+  const [loading, setLoading] = useState(true);
   const cache = useRef(new Map<string, Track[]>());
   useEffect(() => {
     const controller = new AbortController();
@@ -45,13 +46,23 @@ export function Mixes({ compact = false }: { compact?: boolean }) {
         }),
       }));
       setMixes(groups.filter(group => group.tracks.length));
+      setLoading(false);
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [seeds]);
-  if (!mixes.length) return null;
+  if (!mixes.length && !loading) return null;
+  const gridClass = compact ? 'grid grid-cols-1 min-[540px]:grid-cols-2 md:grid-cols-3 gap-4' : 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4';
+  if (loading && !mixes.length) {
+    return <section aria-hidden="true" className="space-y-4">
+      <h2 className="text-base sm:text-lg font-bold tracking-tight">{compact ? 'Made for you' : 'Your Mixes'}</h2>
+      <div className={gridClass}>
+        {seeds.map(seed => <div key={seed.title} className={'rounded-2xl bg-white/5 animate-pulse ' + (compact ? 'h-40' : 'aspect-[4/5]')} />)}
+      </div>
+    </section>;
+  }
   return <section className="space-y-4">
     <h2 className="text-base sm:text-lg font-bold tracking-tight">{compact ? 'Made for you' : 'Your Mixes'}</h2>
-    <div className={compact ? 'grid grid-cols-1 min-[540px]:grid-cols-2 md:grid-cols-3 gap-4' : 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4'}>
+    <div className={gridClass}>
       {mixes.map(mix => {
         const names = [...new Set(mix.tracks.map(track => track.user?.name).filter(Boolean))];
         const art = mix.tracks.find(track => track.artwork)?.artwork;
@@ -59,7 +70,7 @@ export function Mixes({ compact = false }: { compact?: boolean }) {
         return <button key={mix.title} onClick={() => usePlayerStore.getState().playList(mix.tracks)}
           className={'group relative bg-[#141414] rounded-2xl border border-white/10 overflow-hidden flex flex-col justify-end p-4 text-left ' + (compact ? 'h-40' : 'aspect-[4/5]')}>
           <Music className="absolute inset-0 m-auto text-neutral-500" />
-          {src && <img key={src} src={src} alt="" loading="lazy" onError={e => { e.currentTarget.hidden = true; }}
+          {src && <img key={src} src={src} alt="" width={480} height={480} loading="lazy" decoding="async" onError={e => { e.currentTarget.hidden = true; }}
             className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-700" />}
           <span className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-transparent" />
           <span className="relative text-sm font-bold truncate w-full">{mix.title}</span>

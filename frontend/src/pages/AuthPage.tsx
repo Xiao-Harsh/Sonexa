@@ -50,7 +50,7 @@ export function AuthPage({ signup = false }: { signup?: boolean }) {
 
   return (
     <div className="auth-screen">
-      <div className="auth-wrap">
+      <main className="auth-wrap">
         <button className="auth-return" onClick={back}
           title="Go Back" aria-label="Go Back"><ArrowLeft size={16} /> Back</button>
         <div className="auth-panel">
@@ -107,7 +107,7 @@ export function AuthPage({ signup = false }: { signup?: boolean }) {
             </p>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

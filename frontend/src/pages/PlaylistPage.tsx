@@ -102,16 +102,16 @@ export const PlaylistPage: React.FC = () => {
             >
               Library
             </button>
-            <span className="text-neutral-600">/</span>
+            <span className="text-neutral-400">/</span>
             <span className="text-neutral-300">Playlists</span>
-            <span className="text-neutral-600">/</span>
+            <span className="text-neutral-400">/</span>
             <span className="text-white truncate max-w-[160px] sm:max-w-[240px]">{currentPlaylist.name}</span>
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mt-1 truncate">
             {currentPlaylist.name}
           </h1>
-          <p className="text-neutral-500 text-xs font-medium">
+          <p className="text-neutral-400 text-xs font-medium">
             {tracks.length} tracks · {formatDuration(total)} {Number.isFinite(date.getTime()) && '· ' + date.toLocaleDateString()}
             <Rename playlist={currentPlaylist} />
           </p>

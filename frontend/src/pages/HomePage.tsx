@@ -12,7 +12,7 @@ import { useLibraryStore } from '../store/libraryStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { reportServerFailure } from '../store/toastStore';
 
-const FALLBACK_HERO = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=80';
+const FALLBACK_HERO = 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=960&q=75';
 
 export const HomePage: React.FC = () => {
   const navigate = useSiteNavigate();
@@ -29,7 +29,6 @@ export const HomePage: React.FC = () => {
         const data = await musicApi.getTrendingTracks('');
         setTracks(data);
       } catch (error) {
-        console.error(error);
         reportServerFailure(error);
       } finally {
         setLoading(false);
@@ -39,9 +38,11 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const getArtwork = (t: Track) => {
+    const preferSmall = typeof window !== 'undefined' && window.innerWidth < 640;
     return (
-      t.artwork?.['1000x1000'] ||
+      (preferSmall ? t.artwork?.['480x480'] : t.artwork?.['1000x1000']) ||
       t.artwork?.['480x480'] ||
+      t.artwork?.['1000x1000'] ||
       t.artwork?.['150x150'] ||
       t.user?.artwork?.['480x480'] ||
       t.user?.artwork?.['150x150'] ||
@@ -63,7 +64,7 @@ export const HomePage: React.FC = () => {
           eyebrow: 'FEATURED RELEASE',
           title: 'Music that moves you',
           artist: 'SONEXA High Fidelity',
-          image: FALLBACK_HERO,
+          image: loading ? '' : FALLBACK_HERO,
           trackObj: null,
         }
       ];
@@ -96,7 +97,7 @@ export const HomePage: React.FC = () => {
       className="space-y-10 text-left"
     >
       {/* FULLY DYNAMIC & FIXED-HEIGHT HERO BANNER */}
-      <div className="relative bg-[#121212] border border-white/5 rounded-2xl sm:rounded-3xl overflow-hidden min-h-[220px] sm:min-h-[290px] md:h-[340px] flex items-center p-4 sm:p-8 md:p-10 shadow-2xl">
+      <div className="relative bg-[#121212] border border-white/5 rounded-2xl sm:rounded-3xl overflow-hidden h-[240px] sm:h-[290px] md:h-[340px] flex items-center p-4 sm:p-8 md:p-10 shadow-2xl">
         {/* Background Image Layer with Fallback */}
         <AnimatePresence mode="wait">
           <motion.div
@@ -107,15 +108,18 @@ export const HomePage: React.FC = () => {
             transition={{ duration: 0.6 }}
             className="absolute inset-0 z-0"
           >
-            <img
-              src={currentSlide.image}
-              alt=""
-              className="w-full h-full object-cover object-center opacity-100"
-              onError={(e) => {
-                if (e.currentTarget.src !== FALLBACK_HERO) e.currentTarget.src = FALLBACK_HERO;
-                else e.currentTarget.hidden = true;
-              }}
-            />
+            {currentSlide.image && (
+              <img
+                src={currentSlide.image}
+                alt=""
+                decoding="async"
+                className="w-full h-full object-cover object-center opacity-100"
+                onError={(e) => {
+                  if (e.currentTarget.src !== FALLBACK_HERO) e.currentTarget.src = FALLBACK_HERO;
+                  else e.currentTarget.hidden = true;
+                }}
+              />
+            )}
             <div className="absolute inset-0" style={{ background: 'linear-gradient(to right, #090909 0%, #090909 25%, rgba(9,9,9,0.88) 45%, rgba(9,9,9,0.4) 70%, transparent 95%)' }} />
           </motion.div>
         </AnimatePresence>
@@ -214,9 +218,9 @@ export const HomePage: React.FC = () => {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">Trending Songs</h2>
-          <span onClick={() => navigate('/search')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
+          <button type="button" onClick={() => navigate('/search')} className="text-xs font-medium text-neutral-400 hover:text-white cursor-pointer transition-colors">
             View all
-          </span>
+          </button>
         </div>
 
         <PlayActions tracks={tracks} />

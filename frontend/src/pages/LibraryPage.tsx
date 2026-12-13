@@ -61,7 +61,7 @@ export function LibraryPage() {
         {lists.map(playlist => <div key={playlist.id} className="relative bg-[#141414] border border-white/5 rounded-2xl p-4 hover:border-white/15 transition-colors">
           <Link to={'/playlist/' + playlist.id} className="block space-y-3">
             <div className="aspect-square rounded-xl"><PlaylistCover playlist={playlist} /></div>
-            <h3 className="font-bold text-sm truncate">{playlist.name}</h3>
+            <h2 className="font-bold text-sm truncate">{playlist.name}</h2>
             <p className="text-xs text-neutral-400">{playlist.tracks.length} tracks</p>
           </Link>
           <div className="absolute top-5 right-5 flex bg-neutral-900/90 rounded-full">

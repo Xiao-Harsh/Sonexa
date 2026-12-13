@@ -1,0 +1,9 @@
+# Sonexa
+
+> Sonexa is a decentralized web music streaming application powered by the Audius Music Protocol.
+
+## Pages
+
+- [Home](/): Landing page showcasing trending music tracks.
+- [Browse Music](/app): Main music discovery and streaming workspace.
+- [Explore](/search): Search tracks and artists across the Audius network.

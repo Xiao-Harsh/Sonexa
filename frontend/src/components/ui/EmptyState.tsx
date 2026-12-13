@@ -23,7 +23,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       </div>
       
       <div className="space-y-2">
-        <h3 className="text-lg font-bold tracking-tight text-white">{title}</h3>
+        <h2 className="text-lg font-bold tracking-tight text-white">{title}</h2>
         <p className="text-neutral-400 text-xs max-w-sm leading-relaxed mx-auto">{description}</p>
       </div>
 

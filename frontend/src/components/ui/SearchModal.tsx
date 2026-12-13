@@ -166,13 +166,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
           {failed ? <p role="alert" className="p-4 text-sm text-neutral-400">Search unavailable. Check your connection.</p> : loading ? (
-            <div className="flex items-center justify-center py-12 text-neutral-500 gap-2">
+            <div className="flex items-center justify-center py-12 text-neutral-400 gap-2">
               <Loader2 className="w-5 h-5 text-white animate-spin" />
               <span className="text-xs font-medium">Searching Audius...</span>
             </div>
           ) : results.length > 0 ? (
             <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 px-3 py-1">Tracks</p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 px-3 py-1">Tracks</p>
               {results.map((track, index) => (
                 <div
                   key={track.id}
@@ -206,12 +206,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs text-neutral-500 group-hover:text-white font-medium shrink-0">Play ▶</span>
+                  <span className="text-xs text-neutral-400 group-hover:text-white font-medium shrink-0">Play ▶</span>
                 </div>
               ))}
             </div>
           ) : query.trim() ? (
-            <div className="text-center py-12 text-neutral-500 text-xs font-medium">
+            <div className="text-center py-12 text-neutral-400 text-xs font-medium">
               No results found for "{query}"
             </div>
           ) : (
@@ -219,13 +219,13 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
               {historyList.length > 0 ? (
                 <div>
                   <div className="flex items-center justify-between px-3 mb-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">Recent Searches</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">Recent Searches</p>
                     <button 
                       onClick={() => {
                         clearSearchHistory();
                         setHistoryList([]);
                       }}
-                      className="text-[10px] text-neutral-500 hover:text-white transition-colors cursor-pointer"
+                      className="text-[10px] text-neutral-400 hover:text-white transition-colors cursor-pointer"
                     >
                       Clear All
                     </button>
@@ -256,7 +256,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({ isOpen, onClose }) => 
                   </div>
                 </div>
               ) : (
-                <div className="text-center py-12 text-neutral-500 text-xs font-medium">
+                <div className="text-center py-12 text-neutral-400 text-xs font-medium">
                   Type to search music on the Audius network
                 </div>
               )}

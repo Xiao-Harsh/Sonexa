@@ -134,7 +134,7 @@ export function Artwork({ track }: { track: Track }) {
   const src = track.artwork?.['480x480'] || track.artwork?.['150x150'] || track.user?.artwork?.['150x150'];
   return <span className="relative grid place-items-center size-full bg-neutral-900 overflow-hidden rounded-[inherit]">
     <Music size={18} className="text-neutral-500" />
-    {src && <img key={src} alt="" src={src} loading="lazy" className="absolute inset-0 size-full object-cover"
+    {src && <img key={src} alt="" src={src} loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover"
       onError={e => { e.currentTarget.style.display = 'none'; }} />}
   </span>;
 }
@@ -149,8 +149,8 @@ export function PlayActions({ tracks }: { tracks: Track[] }) {
 }
 
 export function Skeletons() {
-  return <div role="status" aria-label="Loading music" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-    {[0, 1, 2, 3].map(i => <div key={i} className="rounded-xl bg-white/5 animate-pulse p-3">
+  return <div role="status" aria-label="Loading music" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-4 md:gap-5">
+    {[0, 1, 2, 3].map(i => <div key={i} className="rounded-xl bg-white/5 animate-pulse p-2.5 sm:p-3.5 md:p-4">
       <div className="aspect-square bg-white/5 rounded-lg" /><div className="mt-3 h-3 bg-white/10 w-2/3 rounded-full" />
     </div>)}
   </div>;

@@ -74,8 +74,12 @@ export const Layout: React.FC = () => {
   const { fetchFavorites, fetchPlaylists, fetchHistory } = useLibraryStore.getState();
   const { playTrack } = usePlayerStore.getState();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [lastLocationKey, setLastLocationKey] = useState(location.key);
+  if (lastLocationKey !== location.key) {
+    setLastLocationKey(location.key);
+    if (isSearchOpen) setIsSearchOpen(false);
+  }
   useEffect(() => {
-    setIsSearchOpen(false);
     const player = usePlayerStore.getState();
     if (player.expanded || player.panel) usePlayerStore.setState({ expanded: false, panel: null });
   }, [location.key]);
@@ -149,7 +153,7 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="flex h-full h-[100dvh] bg-[#090909] text-white overflow-hidden select-none relative font-sans">
+    <div className="flex h-[100dvh] bg-[#090909] text-white overflow-hidden select-none relative font-sans">
       {/* LEFT SIDEBAR */}
       <aside inert={expanded || isSearchOpen} className="hidden md:flex w-64 shrink-0 bg-[#0e0e0e] border-r border-white/5 p-6 flex-col justify-between relative z-20">
         <div className="space-y-7 overflow-y-auto no-scrollbar">
@@ -204,13 +208,14 @@ export const Layout: React.FC = () => {
               Library
             </NavLink>
 
-            <div
+            <button
+              type="button"
               onClick={handleRandomPlay}
-              className="flex items-center gap-3.5 px-3.5 py-2.5 text-neutral-400 hover:bg-neutral-850 hover:text-white rounded-xl text-xs font-semibold cursor-pointer transition-all border border-transparent group"
+              className="w-full flex items-center gap-3.5 px-3.5 py-2.5 text-neutral-400 hover:bg-neutral-850 hover:text-white rounded-xl text-xs font-semibold cursor-pointer transition-all border border-transparent group text-left"
             >
               <Shuffle className="w-4 h-4 text-neutral-400 group-hover:text-white transition-colors" />
               Random Songs
-            </div>
+            </button>
 
             <NavLink
               to="/library"
@@ -229,7 +234,7 @@ export const Layout: React.FC = () => {
 
           {/* PLAYLISTS SECTION */}
           <div className="space-y-3 pt-4 border-t border-white/5">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 px-3">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-400 px-3">
               Playlists
             </p>
             <div className="space-y-1">
@@ -237,24 +242,26 @@ export const Layout: React.FC = () => {
                 <>
                   {playlists.length > 0 ? (
                     playlists.map((pl) => (
-                      <div
+                      <button
+                        type="button"
                         key={pl.id}
                         onClick={() => navigate(`/playlist/${pl.id}`)}
-                        className="flex items-center gap-3 px-3 py-2 text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-850 rounded-lg transition-all cursor-pointer"
+                        className="w-full flex items-center gap-3 px-3 py-2 text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-850 rounded-lg transition-all cursor-pointer text-left"
                       >
                         <div className="w-5 h-5 bg-neutral-800 rounded flex items-center justify-center shrink-0 text-[10px] font-bold text-neutral-400">
                           <PlaylistCover playlist={pl} />
                         </div>
                         <span className="truncate">{pl.name}</span>
-                      </div>
+                      </button>
                     ))
                   ) : (
-                    <div className="px-3 py-2 text-xs text-neutral-500 font-medium">
+                    <div className="px-3 py-2 text-xs text-neutral-400 font-medium">
                       No playlists created
                     </div>
                   )}
 
                   <button
+                    type="button"
                     onClick={() => navigate('/library?tab=playlists&new=1', { replace: isCurrentRoute('/library?tab=playlists') })}
                     className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-neutral-400 hover:text-white transition-colors cursor-pointer w-full text-left"
                   >
@@ -263,12 +270,13 @@ export const Layout: React.FC = () => {
                   </button>
                 </>
               ) : (
-                <div
+                <button
+                  type="button"
                   onClick={() => navigate('/login')}
-                  className="px-3 py-2 text-xs text-neutral-400 hover:text-white font-medium cursor-pointer transition-colors"
+                  className="w-full text-left px-3 py-2 text-xs text-neutral-400 hover:text-white font-medium cursor-pointer transition-colors"
                 >
                   Sign in to create playlists &rarr;
-                </div>
+                </button>
               )}
             </div>
           </div>
@@ -304,15 +312,17 @@ export const Layout: React.FC = () => {
 
                 {/* Sign In / Profile Button */}
                 {isAuthenticated ? (
-                  <div
+                  <button
+                    type="button"
                     onClick={() => navigate('/profile')}
                     className="flex items-center gap-1.5 p-0.5 hover:bg-white/10 rounded-full cursor-pointer transition-all active:scale-95"
                     title="View Profile"
+                    aria-label="View Profile"
                   >
                     <div className="w-7 h-7 rounded-full overflow-hidden shadow-md select-none">
                       <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} />
                     </div>
-                  </div>
+                  </button>
                 ) : (
                   <button
                     onClick={() => navigate('/login')}
@@ -328,35 +338,40 @@ export const Layout: React.FC = () => {
           {/* DESKTOP VIEW (>= md): Full-width glass header with search trigger */}
           <div className="hidden md:flex h-16 border-b border-white/5 px-4 lg:px-8 items-center justify-between bg-[#090909]/80 backdrop-blur-md">
             {/* Search bar trigger */}
-            <div
+            <button
+              type="button"
               onClick={() => setIsSearchOpen(true)}
-              className="flex items-center gap-3 px-4 py-2 bg-[#141414] border border-white/5 hover:border-white/10 rounded-full w-full max-w-md cursor-pointer transition-all text-neutral-400 text-xs font-medium"
+              className="flex items-center gap-3 px-4 py-2 bg-[#141414] border border-white/5 hover:border-white/10 rounded-full w-full max-w-md cursor-pointer transition-all text-neutral-400 text-xs font-medium text-left"
             >
-              <Search className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+              <Search className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
               <span className="truncate">Search songs, artists...</span>
               <span className="ml-auto px-2 py-0.5 bg-neutral-800 text-[10px] font-bold text-neutral-400 rounded-md border border-white/5">
                 Ctrl K
               </span>
-            </div>
+            </button>
 
             {/* Right Header Actions: User Profile or Sign In CTA */}
             <div className="flex items-center gap-3">
               {isAuthenticated ? (
                 <>
-                  <div
+                  <button
+                    type="button"
                     onClick={() => navigate('/profile')}
                     className="flex items-center gap-2 px-2 py-1 hover:bg-neutral-850 rounded-full cursor-pointer transition-all border border-transparent hover:border-white/5"
                     title="View Profile"
+                    aria-label="View Profile"
                   >
                     <div className="w-7 h-7 rounded-full overflow-hidden flex items-center justify-center shadow-md select-none">
                       <AvatarRenderer avatarKey={user?.avatar || 'mascot1'} />
                     </div>
-                  </div>
+                  </button>
 
                   <button
+                    type="button"
                     onClick={handleLogout}
                     className="p-2 text-neutral-400 hover:text-rose-400 hover:bg-neutral-850 rounded-full transition-all cursor-pointer"
                     title="Sign Out"
+                    aria-label="Sign Out"
                   >
                     <LogOut className="w-4 h-4" />
                   </button>
@@ -397,11 +412,11 @@ export const Layout: React.FC = () => {
             {/* Recently Played / User History */}
             <div className="space-y-4 text-left">
               <div className="flex items-center justify-between">
-                <h3 className="font-bold text-sm text-white tracking-tight">Recently Played</h3>
+                <h2 className="font-bold text-sm text-white tracking-tight">Recently Played</h2>
                 {isAuthenticated && (
-                  <span onClick={() => navigate('/profile')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
+                  <button type="button" onClick={() => navigate('/profile')} className="text-xs font-medium text-neutral-400 hover:text-white cursor-pointer transition-colors">
                     View all
-                  </span>
+                  </button>
                 )}
               </div>
 
@@ -421,6 +436,10 @@ export const Layout: React.FC = () => {
                               <img
                                 src={item.artwork['150x150']}
                                 alt={item.title}
+                                width={40}
+                                height={40}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover relative z-10"
                                 onError={(e) => {
                                   e.currentTarget.style.display = 'none';
@@ -437,14 +456,14 @@ export const Layout: React.FC = () => {
                       </div>
                     ))
                   ) : (
-                    <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl text-center text-xs text-neutral-500 font-medium">
+                    <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl text-center text-xs text-neutral-400 font-medium">
                       No recently played tracks yet
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl space-y-3 text-left">
-                  <h4 className="font-bold text-xs text-white">Save your music</h4>
+                  <h3 className="font-bold text-xs text-white">Save your music</h3>
                   <p className="text-[11px] text-neutral-400 leading-relaxed">
                     Sign in to track your recently played songs, favorite tracks, and playlists across sessions.
                   </p>
@@ -461,10 +480,10 @@ export const Layout: React.FC = () => {
             {/* Trending Now */}
             <div className="space-y-4 text-left">
               <div className="flex items-center justify-between">
-                <h3 className="font-bold text-sm text-white tracking-tight">Trending Now</h3>
-                <span onClick={() => navigate('/search')} className="text-xs font-medium text-neutral-500 hover:text-white cursor-pointer transition-colors">
+                <h2 className="font-bold text-sm text-white tracking-tight">Trending Now</h2>
+                <button type="button" onClick={() => navigate('/search')} className="text-xs font-medium text-neutral-400 hover:text-white cursor-pointer transition-colors">
                   View all
-                </span>
+                </button>
               </div>
               <div className="space-y-2">
                 {sidebarTrending?.length ? (
@@ -477,7 +496,7 @@ export const Layout: React.FC = () => {
                       }}
                     >
                       <div className="flex items-center gap-3 overflow-hidden">
-                        <span className="text-xs font-mono text-neutral-500 shrink-0 w-5 text-center font-bold">
+                        <span className="text-xs font-mono text-neutral-400 shrink-0 w-5 text-center font-bold">
                           {`0${idx + 1}`}
                         </span>
                         <div className="w-9 h-9 bg-neutral-850 rounded-lg overflow-hidden shrink-0 border border-white/5 flex items-center justify-center relative">
@@ -486,6 +505,10 @@ export const Layout: React.FC = () => {
                             <img
                               src={item.artwork['150x150']}
                               alt={item.title}
+                              width={36}
+                              height={36}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover relative z-10"
                               onError={(e) => {
                                 e.currentTarget.style.display = 'none';
@@ -502,7 +525,7 @@ export const Layout: React.FC = () => {
                     </div>
                   ))
                 ) : (
-                  <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl text-center text-xs text-neutral-500 font-medium">
+                  <div className="p-4 bg-[#141414] border border-white/5 rounded-2xl text-center text-xs text-neutral-400 font-medium">
                     {sidebarTrending === null ? 'Loading trending tracks...' : 'Trending tracks unavailable'}
                   </div>
                 )}

@@ -21,49 +21,49 @@ const DEFAULT_CARDS: CardItem[] = [
     id: 'global-hits',
     title: 'Global Hits',
     subtitle: 'The Weeknd, Drake & top charts',
-    image: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=440&q=75',
     genre: 'Pop / Charts',
   },
   {
     id: 'bollywood-hits',
     title: 'Bollywood Hits',
     subtitle: 'Arijit Singh, Pritam, Shreya',
-    image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=440&q=75',
     genre: 'Bollywood',
   },
   {
     id: 'hiphop-rap',
     title: 'Hip-Hop & Rap',
     subtitle: 'Travis Scott, 21 Savage, Divine',
-    image: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?auto=format&fit=crop&w=440&q=75',
     genre: 'Hip-Hop',
   },
   {
     id: 'chill-lofi',
     title: 'Chill Lo-Fi',
     subtitle: 'Anuv Jain, Prateek Kuhad, Joji',
-    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=440&q=75',
     genre: 'Lo-Fi / Indie',
   },
   {
     id: 'trending',
     title: 'Trending Now',
     subtitle: 'Top stream hits today',
-    image: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?auto=format&fit=crop&w=440&q=75',
     genre: 'Trending',
   },
   {
     id: 'recent',
     title: 'Studio Sessions',
     subtitle: 'Pure acoustic & unplugged',
-    image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=440&q=75',
     genre: 'Acoustic',
   },
   {
     id: 'fresh',
     title: 'Fresh Releases',
     subtitle: 'New drops across all genres',
-    image: 'https://images.unsplash.com/photo-1598387993441-a364f854c3e1?auto=format&fit=crop&w=700&q=85',
+    image: 'https://images.unsplash.com/photo-1598387993441-a364f854c3e1?auto=format&fit=crop&w=440&q=75',
     genre: 'New Music',
   },
 ];
@@ -100,8 +100,11 @@ export const LandingPage: React.FC = () => {
   const lastTimestampRef = useRef<number | null>(null);
   const progressRef = useRef<number>(0); // global normalized orbit progress in [0, 1)
   const isHoveredAnyRef = useRef<boolean>(false);
+  const hoveredCardRef = useRef<number | null>(null);
+  const fieldSizeRef = useRef({ w: 0, h: 0 });
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const hoverScaleRef = useRef<number[]>(new Array(CARD_COUNT).fill(1.0));
+  const lastZRef = useRef<number[]>(new Array(CARD_COUNT).fill(-1));
   const dimRef = useRef({
     w: typeof window !== 'undefined' ? window.innerWidth : 1200,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -128,8 +131,8 @@ export const LandingPage: React.FC = () => {
 
         const dynamicCards: CardItem[] = liveTracks.slice(0, CARD_COUNT).map((t, idx) => {
           const art =
-            t.artwork?.['1000x1000'] ||
             t.artwork?.['480x480'] ||
+            t.artwork?.['1000x1000'] ||
             t.artwork?.['150x150'] ||
             t.user?.artwork?.['480x480'] ||
             DEFAULT_CARDS[idx % DEFAULT_CARDS.length].image;
@@ -178,6 +181,18 @@ export const LandingPage: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const el = cardFieldRef.current;
+    if (!el) return;
+    const sync = () => {
+      fieldSizeRef.current = { w: el.clientWidth, h: el.clientHeight };
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isDesktop, isLandscapeMobile, isPortraitMobile]);
+
   // Main 60fps tick loop: unified responsive composition
   const tick = useCallback(
     (timestamp: number) => {
@@ -195,16 +210,17 @@ export const LandingPage: React.FC = () => {
       const isLandscapeMode = !isDesktopMode && w > h;
       const isPortraitMode = !isDesktopMode && !isLandscapeMode;
       const total = cards.length;
+      const activeHover = hoveredCardRef.current;
 
       if (hoverScaleRef.current.length !== total) {
         hoverScaleRef.current = new Array(total).fill(1.0);
+        lastZRef.current = new Array(total).fill(-1);
       }
 
       if (isPortraitMode) {
         // ── PORTRAIT MOBILE: Matches Image 2 side-by-side card focus ──
-        const fieldEl = cardFieldRef.current;
-        const fieldW = fieldEl ? fieldEl.clientWidth : w;
-        const fieldH = fieldEl ? fieldEl.clientHeight : 220;
+        const fieldW = fieldSizeRef.current.w || w;
+        const fieldH = fieldSizeRef.current.h || 220;
 
         // Card sizing matching Image 2: clamp(150px, 46vw, 220px)
         const cardBase = Math.min(220, Math.max(150, Math.round(w * 0.46)));
@@ -219,7 +235,7 @@ export const LandingPage: React.FC = () => {
           if (!cardEl) continue;
 
           const p = (progressRef.current + i / total) % 1.0;
-          const targetHoverScale = hoveredCard === i ? 1.05 : 1.0;
+          const targetHoverScale = activeHover === i ? 1.05 : 1.0;
           hoverScaleRef.current[i] += (targetHoverScale - hoverScaleRef.current[i]) * 0.15;
 
           // Continuous right-to-left flow across the card field
@@ -229,7 +245,7 @@ export const LandingPage: React.FC = () => {
           if (relativeX > totalTrackWidth / 2) relativeX -= totalTrackWidth;
 
           const x = center + relativeX;
-          const y = fieldH / 2; // Always vertically centered in .hero-card-field
+          const y = fieldH / 2;
 
           const edgeDist = Math.abs(relativeX);
           const centerFactor = Math.max(0, 1.0 - edgeDist / (fieldW * 0.58));
@@ -240,22 +256,22 @@ export const LandingPage: React.FC = () => {
             opacity = Math.max(0, Math.min(opacity, ((fieldW * 0.72 - edgeDist) / (fieldW * 0.27)) * opacity));
           }
 
-          const zIndex = Math.round(centerFactor * 20) + 1;
+          const zIndex = activeHover === i ? 40 : Math.round(centerFactor * 20) + 1;
 
           const tx = x - cardBase / 2;
           const ty = y - cardBase / 2;
 
-          cardEl.style.width = `${cardBase}px`;
-          cardEl.style.height = `${cardBase}px`;
-          cardEl.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+          cardEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
           cardEl.style.opacity = opacity.toFixed(3);
-          cardEl.style.zIndex = String(hoveredCard === i ? 40 : zIndex);
+          if (lastZRef.current[i] !== zIndex) {
+            lastZRef.current[i] = zIndex;
+            cardEl.style.zIndex = String(zIndex);
+          }
         }
       } else if (isLandscapeMode) {
         // ── LANDSCAPE MOBILE: Preserved & Verified ──
-        const fieldEl = cardFieldRef.current;
-        const fieldW = fieldEl ? fieldEl.clientWidth : w;
-        const fieldH = fieldEl ? fieldEl.clientHeight : 110;
+        const fieldW = fieldSizeRef.current.w || w;
+        const fieldH = fieldSizeRef.current.h || 110;
 
         const cardBase = Math.min(115, Math.max(76, Math.round(h * 0.24)));
         const gap = Math.max(14, Math.round(fieldW * 0.035));
@@ -269,7 +285,7 @@ export const LandingPage: React.FC = () => {
           if (!cardEl) continue;
 
           const p = (progressRef.current + i / total) % 1.0;
-          const targetHoverScale = hoveredCard === i ? 1.05 : 1.0;
+          const targetHoverScale = activeHover === i ? 1.05 : 1.0;
           hoverScaleRef.current[i] += (targetHoverScale - hoverScaleRef.current[i]) * 0.15;
 
           const virtualPos = (1.0 - p) * totalTrackWidth;
@@ -289,16 +305,17 @@ export const LandingPage: React.FC = () => {
             opacity = Math.max(0, Math.min(1, (fieldW * 0.72 - edgeDist) / (fieldW * 0.3)));
           }
 
-          const zIndex = Math.round((1.0 - Math.min(1.0, edgeDist / (fieldW * 0.6))) * 20) + 1;
+          const zIndex = activeHover === i ? 40 : Math.round((1.0 - Math.min(1.0, edgeDist / (fieldW * 0.6))) * 20) + 1;
 
           const tx = x - cardBase / 2;
           const ty = y - cardBase / 2;
 
-          cardEl.style.width = `${cardBase}px`;
-          cardEl.style.height = `${cardBase}px`;
-          cardEl.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+          cardEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
           cardEl.style.opacity = opacity.toFixed(3);
-          cardEl.style.zIndex = String(hoveredCard === i ? 40 : zIndex);
+          if (lastZRef.current[i] !== zIndex) {
+            lastZRef.current[i] = zIndex;
+            cardEl.style.zIndex = String(zIndex);
+          }
         }
       } else {
         // ── DESKTOP: Half-circular orbital crown (Proportionally adapted across all laptop & desktop screens) ──
@@ -317,7 +334,7 @@ export const LandingPage: React.FC = () => {
           const p = (progressRef.current + i / total) % 1.0;
           const phi = SPAN_RAD / 2 - SPAN_RAD * p;
 
-          const targetHoverScale = hoveredCard === i ? 1.07 : 1.0;
+          const targetHoverScale = activeHover === i ? 1.07 : 1.0;
           hoverScaleRef.current[i] += (targetHoverScale - hoverScaleRef.current[i]) * 0.15;
 
           const x = X_c + R_x * Math.sin(phi);
@@ -332,22 +349,23 @@ export const LandingPage: React.FC = () => {
             opacity = Math.max(0, Math.min(1, (72 - absDeg) / 18));
           }
 
-          const zIndex = Math.round((1.0 - Math.min(1.0, absDeg / 70)) * 20) + 1;
+          const zIndex = activeHover === i ? 40 : Math.round((1.0 - Math.min(1.0, absDeg / 70)) * 20) + 1;
 
           const tx = x - cardBase / 2;
           const ty = y - cardBase / 2;
 
-          cardEl.style.width = `${cardBase}px`;
-          cardEl.style.height = `${cardBase}px`;
-          cardEl.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+          cardEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
           cardEl.style.opacity = opacity.toFixed(3);
-          cardEl.style.zIndex = String(hoveredCard === i ? 40 : zIndex);
+          if (lastZRef.current[i] !== zIndex) {
+            lastZRef.current[i] = zIndex;
+            cardEl.style.zIndex = String(zIndex);
+          }
         }
       }
 
       rafRef.current = requestAnimationFrame((ts) => tickRef.current(ts));
     },
-    [getDesktopCardSize, hoveredCard, cards.length]
+    [getDesktopCardSize, cards.length]
   );
 
   useEffect(() => {
@@ -377,11 +395,13 @@ export const LandingPage: React.FC = () => {
   // Hover handlers
   const handleCardMouseEnter = useCallback((index: number) => {
     isHoveredAnyRef.current = true;
+    hoveredCardRef.current = index;
     setHoveredCard(index);
   }, []);
 
   const handleCardMouseLeave = useCallback(() => {
     isHoveredAnyRef.current = false;
+    hoveredCardRef.current = null;
     setHoveredCard(null);
   }, []);
 
@@ -457,6 +477,9 @@ export const LandingPage: React.FC = () => {
       <img
         src={card.image}
         alt={card.title}
+        width={208}
+        height={208}
+        decoding="async"
         draggable={false}
         onError={(e) => {
           const img = e.currentTarget;
@@ -520,6 +543,7 @@ export const LandingPage: React.FC = () => {
     </div>
   );
 
+  const portraitCardBase = Math.min(220, Math.max(150, Math.round(viewport.w * 0.46)));
   // ═════════════════════════════════════════════════════════════════════════
   // 1. PORTRAIT MOBILE: EXACT REPLICA OF IMAGE 2 (PROPORTIONAL & RESPONSIVE)
   // ═════════════════════════════════════════════════════════════════════════
@@ -605,8 +629,8 @@ export const LandingPage: React.FC = () => {
                 }}
                 className="absolute pointer-events-auto cursor-pointer"
                 style={{
-                  width: 180,
-                  height: 180,
+                  width: portraitCardBase,
+                  height: portraitCardBase,
                   top: 0,
                   left: 0,
                   willChange: 'transform, opacity',
@@ -628,7 +652,7 @@ export const LandingPage: React.FC = () => {
         </div>
 
         {/* 3. HERO CONTENT: HEADING + DESCRIPTION + BUTTONS — Matching Image 2 */}
-        <div
+        <main
           className="w-full flex flex-col items-center text-center pointer-events-auto shrink-0 max-w-[520px]"
           style={{
             marginTop: 'clamp(26px, 4.8vh, 50px)',
@@ -694,7 +718,7 @@ export const LandingPage: React.FC = () => {
               Explore Music
             </button>
           </div>
-        </div>
+        </main>
 
         {/* Bottom space matching Image 2 */}
         <div
@@ -708,6 +732,7 @@ export const LandingPage: React.FC = () => {
     );
   }
 
+  const landscapeCardBase = Math.min(115, Math.max(76, Math.round(viewport.h * 0.24)));
   // ═════════════════════════════════════════════════════════════════════════
   // 2. LANDSCAPE MOBILE: VERIFIED & PRESERVED (DO NOT BREAK)
   // ═════════════════════════════════════════════════════════════════════════
@@ -782,8 +807,8 @@ export const LandingPage: React.FC = () => {
               }}
               className="absolute pointer-events-auto cursor-pointer"
               style={{
-                width: 110,
-                height: 110,
+                width: landscapeCardBase,
+                height: landscapeCardBase,
                 top: 0,
                 left: 0,
                 willChange: 'transform, opacity',
@@ -804,7 +829,7 @@ export const LandingPage: React.FC = () => {
         </div>
 
         {/* 3. HERO CONTENT — Landscape */}
-        <div className="w-full shrink-0 flex flex-col items-center justify-center text-center max-w-[840px] z-30 pointer-events-auto">
+        <main className="w-full shrink-0 flex flex-col items-center justify-center text-center max-w-[840px] z-30 pointer-events-auto">
           <div className="w-full space-y-1.5">
             <h1
               className="font-black text-white tracking-tight leading-[0.93] uppercase select-none drop-shadow-2xl mx-auto"
@@ -846,7 +871,7 @@ export const LandingPage: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
@@ -947,7 +972,7 @@ export const LandingPage: React.FC = () => {
       </motion.header>
 
       {/* SMOOTH HALF-CIRCULAR ORBITAL LAYER — Desktop Crown */}
-      <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+      <div className="absolute inset-0 pointer-events-none">
         {cards.slice(0, CARD_COUNT).map((card, i) => (
           <div
             key={card.id}
@@ -978,7 +1003,7 @@ export const LandingPage: React.FC = () => {
       </div>
 
       {/* HERO CONTENT — Desktop */}
-      <motion.div
+      <motion.main
         initial={{ opacity: 0, y: 30 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -1016,7 +1041,7 @@ export const LandingPage: React.FC = () => {
             </button>
           </div>
         </div>
-      </motion.div>
+      </motion.main>
     </div>
   );
 };

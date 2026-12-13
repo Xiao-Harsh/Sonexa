@@ -39,7 +39,7 @@ export const ProfilePage: React.FC = () => {
           <button onClick={() => navigate('/app')} className="hover:text-white transition-colors cursor-pointer">
             Home
           </button>
-          <span className="text-neutral-600">/</span>
+          <span className="text-neutral-400">/</span>
           <span className="text-white">Account Profile</span>
         </div>
       </div>
@@ -66,7 +66,7 @@ export const ProfilePage: React.FC = () => {
 
       <div className="bg-[#141414] border border-white/5 rounded-2xl p-4 sm:p-6 shadow-lg space-y-3 sm:space-y-4 text-center sm:text-left">
         <div>
-          <h3 className="font-bold text-xs sm:text-sm text-white">Choose Profile Mascot</h3>
+          <h2 className="font-bold text-xs sm:text-sm text-white">Choose Profile Mascot</h2>
           <p className="text-[11px] sm:text-xs text-neutral-400 mt-0.5 sm:mt-1">Select one of five unique musical mascots.</p>
         </div>
         <AvatarPicker value={currentAvatar} onChange={updateAvatar} />
@@ -78,7 +78,7 @@ export const ProfilePage: React.FC = () => {
             <FolderHeart className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
-            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-500">Liked Songs</p>
+            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-400">Liked Songs</p>
             <p className="text-lg sm:text-xl font-bold text-white">{favorites.length}</p>
           </div>
         </div>
@@ -88,7 +88,7 @@ export const ProfilePage: React.FC = () => {
             <ListMusic className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
-            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-500">Custom Playlists</p>
+            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-400">Custom Playlists</p>
             <p className="text-lg sm:text-xl font-bold text-white">{playlists.length}</p>
           </div>
         </div>
@@ -98,7 +98,7 @@ export const ProfilePage: React.FC = () => {
             <History className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
-            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-500">Recently Played</p>
+            <p className="text-[9px] sm:text-[10px] uppercase font-bold tracking-wider text-neutral-400">Recently Played</p>
             <p className="text-lg sm:text-xl font-bold text-white">{playHistory.length}</p>
           </div>
         </div>
@@ -107,7 +107,7 @@ export const ProfilePage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
         <div className="lg:col-span-1 space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
-            <h3 className="font-bold text-xs sm:text-sm text-neutral-400 uppercase tracking-wider">Your Playlists</h3>
+            <h2 className="font-bold text-xs sm:text-sm text-neutral-400 uppercase tracking-wider">Your Playlists</h2>
             <Link to="/library" className="text-xs font-semibold text-neutral-400 hover:text-white transition-colors">View All</Link>
           </div>
           <div className="space-y-2.5 sm:space-y-3">
@@ -126,21 +126,21 @@ export const ProfilePage: React.FC = () => {
                       {playlist.name}
                     </span>
                   </div>
-                  <span className="text-[9px] sm:text-[10px] text-neutral-500 font-semibold uppercase tracking-wider shrink-0 ml-2">
+                  <span className="text-[9px] sm:text-[10px] text-neutral-400 font-semibold uppercase tracking-wider shrink-0 ml-2">
                     {playlist.tracks?.length || 0} tracks
                   </span>
                 </Link>
               ))
             ) : (
-              <p className="text-xs text-neutral-500 py-6 text-center">No playlists created yet</p>
+              <p className="text-xs text-neutral-400 py-6 text-center">No playlists created yet</p>
             )}
           </div>
         </div>
 
         <div className="lg:col-span-2 space-y-3 sm:space-y-4">
           <div className="flex items-center justify-between border-b border-white/5 pb-2">
-            <h3 className="font-bold text-xs sm:text-sm text-neutral-400 uppercase tracking-wider">Listening Activity</h3>
-            <span className="text-xs text-neutral-500 font-medium">Recent tracks</span>
+            <h2 className="font-bold text-xs sm:text-sm text-neutral-400 uppercase tracking-wider">Listening Activity</h2>
+            <span className="text-xs text-neutral-400 font-medium">Recent tracks</span>
           </div>
           <div className="space-y-2.5 sm:space-y-3">
             {playHistory.length > 0 ? (
@@ -173,7 +173,7 @@ export const ProfilePage: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
-                    <span className="text-[10px] sm:text-xs text-neutral-500 font-medium">{formatDuration(track.duration)}</span>
+                    <span className="text-[10px] sm:text-xs text-neutral-400 font-medium">{formatDuration(track.duration)}</span>
                     <TrackMenu track={track} />
                     <button
                       onClick={() => {
@@ -181,6 +181,7 @@ export const ProfilePage: React.FC = () => {
                       }}
                       className="p-2 sm:p-2.5 bg-neutral-900 group-hover:bg-white border border-white/10 group-hover:border-white text-neutral-400 group-hover:text-black rounded-full shadow-md active:scale-95 transition-all cursor-pointer flex items-center justify-center"
                       title="Play Track"
+                      aria-label={'Play ' + (track.title || 'track')}
                     >
                       <Play className="w-3 sm:w-3.5 h-3 sm:h-3.5 fill-current ml-0.5" />
                     </button>
@@ -188,7 +189,7 @@ export const ProfilePage: React.FC = () => {
                 </div>
               ))
             ) : (
-              <p className="text-xs text-neutral-500 py-12 text-center">No listening history logged yet</p>
+              <p className="text-xs text-neutral-400 py-12 text-center">No listening history logged yet</p>
             )}
           </div>
         </div>
