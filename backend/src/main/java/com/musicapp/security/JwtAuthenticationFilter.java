@@ -33,7 +33,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             FilterChain filterChain) throws ServletException, IOException {
 
         // Unsafe requests require a non-simple header. Spring CORS restricts preflights to approved origins.
+        String path = request.getRequestURI();
+        boolean isCredentialEndpoint = "/api/auth/login".equals(path) || "/api/auth/register".equals(path);
         if (!java.util.Set.of("GET", "HEAD", "OPTIONS").contains(request.getMethod())
+                && !isCredentialEndpoint
                 && !"1".equals(request.getHeader("X-Sonexa"))) {
             response.setStatus(403);
             return;
