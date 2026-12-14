@@ -100,7 +100,7 @@ export const Layout: React.FC = () => {
     } else {
       useLibraryStore.setState(useLibraryStore.getInitialState());
     }
-  }, [isAuthenticated, fetchFavorites, fetchPlaylists, fetchHistory]);
+  }, [isAuthenticated, user?.id, fetchFavorites, fetchPlaylists, fetchHistory]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 80rem)');

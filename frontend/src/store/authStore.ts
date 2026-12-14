@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isAxiosError } from 'axios';
 import { useToastStore } from './toastStore';
 import { usePlayerStore } from './playerStore';
 import axiosClient from '../api/axiosClient';
@@ -113,8 +114,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
       set(session);
       return true;
-    }).catch(() => {
-      if (version === sessionVersion) set(signedOut);
+    }).catch(error => {
+      // A network switch or a sleeping server is not a rejection of the session.
+      if (version === sessionVersion && isAxiosError(error) &&
+          (error.response?.status === 401 || error.response?.status === 403)) set(signedOut);
       return false;
     }).finally(() => {
       if (version === sessionVersion) {

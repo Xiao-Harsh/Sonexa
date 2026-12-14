@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: { 'import.meta.env.SONEXA_SESSION_PROXY': JSON.stringify(process.env.VERCEL === '1') },
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {

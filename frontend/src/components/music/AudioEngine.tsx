@@ -1,6 +1,6 @@
 import { useMediaControls } from '../../hooks/useMediaControls';
 import { apiBaseUrl } from '../../api/baseUrl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
 import { useLibraryStore } from '../../store/libraryStore';
@@ -42,6 +42,15 @@ const getStreamCandidates = (track: Track): string[] => {
   return [...new Set(candidates)].slice(0, 6);
 };
 
+function applySeek(audio: HTMLAudioElement) {
+  const { userSeekTime } = usePlayerStore.getState();
+  if (userSeekTime === null || !audio.readyState || audio.error) return;
+  const end = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+  const position = Math.min(userSeekTime, end);
+  if (Math.abs(position - audio.currentTime) > 0.01) audio.currentTime = position;
+  usePlayerStore.setState({ userSeekTime: null, currentTime: position });
+}
+
 export const AudioEngine = () => {
   const audioRef = useRef<HTMLAudioElement>(null);
   const failures = useRef(0);
@@ -61,7 +70,7 @@ export const AudioEngine = () => {
     return () => clearTimeout(timeout);
   }, [sleepUntil, setSleepTimer, setIsPlaying]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const audio = audioRef.current;
     if (!audio || !track) {
       failures.current = 0;
@@ -84,14 +93,12 @@ export const AudioEngine = () => {
     };
     setDuration(track.duration || 0);
     audio.src = sources[index];
-    const resume = usePlayerStore.getState().currentTime;
-    if (resume > 0) audio.currentTime = resume;
 
     const onPlaying = () => {
       const alerts = useToastStore.getState();
       if (alerts.failure?.kind === 'playback') alerts.dismiss();
       usePlayerStore.setState({ buffering: false, failed: false });
-      if (audio.volume === 0) fadeIn();
+      if (audio.volume < 1) fadeIn();
       failures.current = 0;
       if (!logged && useAuthStore.getState().isAuthenticated) {
         logged = true;
@@ -103,9 +110,10 @@ export const AudioEngine = () => {
       const state = usePlayerStore.getState();
       if (!audio.error || !state.isPlaying || state.queue[state.currentTrackIndex] !== track) return;
       if (++index < sources.length) {
-        const position = audio.currentTime || state.currentTime;
+        clearInterval(fade);
+        const position = state.userSeekTime ?? (audio.currentTime || state.currentTime);
+        usePlayerStore.setState({ userSeekTime: position, buffering: true });
         audio.src = sources[index];
-        if (position > 0) audio.currentTime = position;
         audio.volume = 0;
         startPlayback(audio);
         return;
@@ -116,8 +124,7 @@ export const AudioEngine = () => {
         failures.current = 0;
         index = 0;
         audio.src = sources[0];
-        if (state.currentTime > 0) audio.currentTime = state.currentTime;
-        usePlayerStore.setState({ isPlaying: false, failed: true, buffering: false });
+        usePlayerStore.setState({ isPlaying: false, failed: true, buffering: false, userSeekTime: state.currentTime });
       } else {
         nextTrack();
       }
@@ -135,7 +142,7 @@ export const AudioEngine = () => {
     };
   }, [track, nextTrack, setDuration]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const audio = audioRef.current;
     if (!audio || !track) return;
     if (!isPlaying) {
@@ -145,29 +152,38 @@ export const AudioEngine = () => {
     }
     usePlayerStore.setState({ buffering: true });
     if (audio.error) {
-      const position = usePlayerStore.getState().currentTime;
+      usePlayerStore.setState({ userSeekTime: usePlayerStore.getState().currentTime });
       audio.load();
-      if (position > 0) audio.currentTime = position;
     }
     audio.volume = 0;
     startPlayback(audio);
   }, [track, isPlaying]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const audio = audioRef.current;
     if (!audio || userSeekTime === null) return;
-    audio.currentTime = userSeekTime;
-    usePlayerStore.setState({ userSeekTime: null });
+    applySeek(audio);
   }, [userSeekTime]);
 
   return (
     <audio
       ref={audioRef}
+      onLoadedMetadata={({ currentTarget }) => applySeek(currentTarget)}
+      onPause={({ currentTarget }) => {
+        if (currentTarget.paused && !currentTarget.ended && !currentTarget.error &&
+            currentTarget.readyState > 0 && usePlayerStore.getState().isPlaying) setIsPlaying(false);
+      }}
+      onSeeked={({ currentTarget }) => {
+        if (!currentTarget.seeking && usePlayerStore.getState().userSeekTime === null) {
+          usePlayerStore.setState({ currentTime: currentTarget.currentTime, buffering: false });
+        }
+      }}
       onWaiting={() => {
         if (usePlayerStore.getState().isPlaying) usePlayerStore.setState({ buffering: true });
       }}
       onTimeUpdate={({ currentTarget }) => {
-        if (currentTarget.readyState > 0 && !currentTarget.ended && !currentTarget.error) {
+        if (currentTarget.readyState > 0 && !currentTarget.ended && !currentTarget.error &&
+            !currentTarget.seeking && usePlayerStore.getState().userSeekTime === null) {
           usePlayerStore.setState({ currentTime: currentTarget.currentTime });
         }
       }}

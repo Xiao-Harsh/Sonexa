@@ -16,35 +16,59 @@ function progress(time: number, duration: number) {
   return duration > 0 ? Math.max(0, Math.min(time / duration, 1)) : 0;
 }
 
-function MobileProgress() {
-  const fraction = usePlayerStore(s => progress(s.currentTime, s.duration));
-  return <div aria-hidden="true" className="md:hidden absolute bottom-1.5 inset-x-4 h-0.5 rounded-full overflow-hidden bg-white/20 pointer-events-none">
-    <div className="h-full origin-left bg-white" style={{ transform: 'scaleX(' + fraction + ')' }} />
-  </div>;
-}
-
-function Timeline({ large = false }: { large?: boolean }) {
-  const time = usePlayerStore(s => s.currentTime);
+function Timeline({ large = false, compact = false }: { large?: boolean; compact?: boolean }) {
+  const current = usePlayerStore(s => s.currentTime);
   const duration = usePlayerStore(s => s.duration);
   const [remaining, setRemaining] = useState(false);
   const [preview, setPreview] = useState<number | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  const pointer = useRef<number | null>(null);
+  const time = drag === null ? Math.min(current, duration) : drag * duration;
+  const fraction = (event: React.PointerEvent<HTMLInputElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return progress(event.clientX - rect.left, rect.width);
+  };
+  function cancel() {
+    pointer.current = null;
+    setDrag(null);
+    setPreview(null);
+  }
+  const slider = <input type="range" aria-label="Playback position" aria-valuetext={formatDuration(time)}
+    min={0} max={duration || 1} disabled={!duration} step={0.1} value={time}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0 || !duration) return;
+      event.preventDefault();
+      event.stopPropagation();
+      pointer.current = event.pointerId;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDrag(fraction(event));
+      setPreview(null);
+    }}
+    onPointerMove={event => {
+      if (pointer.current === event.pointerId) setDrag(fraction(event));
+      else if (!compact && event.pointerType === 'mouse') setPreview(fraction(event));
+    }}
+    onPointerUp={event => {
+      if (pointer.current !== event.pointerId) return;
+      player().seekTo(fraction(event) * duration);
+      cancel();
+    }}
+    onPointerCancel={cancel} onLostPointerCapture={cancel}
+    onPointerLeave={() => setPreview(null)}
+    onChange={event => {
+      if (pointer.current === null) player().seekTo(event.target.valueAsNumber);
+    }}
+    style={{ backgroundSize: progress(time, duration) * 100 + '% var(--rail-height, 4px), 100% var(--rail-height, 4px)' }}
+    className="w-full h-5 cursor-pointer touch-none accent-white" />;
+  if (compact) return <div className="mobile-seek md:hidden absolute bottom-0 inset-x-4">{slider}</div>;
+  const hint = drag ?? preview;
   return <div className={'flex w-full items-center gap-2 font-mono text-neutral-400 ' + (large ? 'flex-wrap text-xs justify-between' : 'text-[10px]')}>
     <button className="tabular-nums" title={remaining ? 'Show elapsed time' : 'Show time remaining'}
       onClick={() => setRemaining(!remaining)}>{remaining ? '−' + formatDuration(duration - time) : formatDuration(time)}</button>
     <div className={'relative flex items-center ' + (large ? 'order-first w-full' : 'flex-1 min-w-0')}>
-      <input type="range" aria-label="Playback position" aria-valuetext={formatDuration(time)}
-        min={0} max={duration || 1} disabled={!duration} step={0.1} value={Math.min(time, duration)}
-        onPointerDown={e => e.stopPropagation()}
-        onPointerMove={e => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          setPreview(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
-        }}
-        onPointerLeave={() => setPreview(null)}
-        onChange={e => player().seekTo(Number(e.target.value))}
-        style={{ backgroundSize: progress(time, duration) * 100 + '% 4px, 100% 4px' }}
-        className="w-full h-4 cursor-pointer accent-white" />
-      {preview !== null && <span className="absolute pointer-events-none bottom-6 -translate-x-1/2 bg-neutral-800 text-white px-2 py-1 rounded-md"
-        style={{ left: preview * 100 + '%' }}>{formatDuration(preview * duration)}</span>}
+      {slider}
+      {hint !== null && <span className="absolute pointer-events-none bottom-full -translate-x-1/2 bg-neutral-800 text-white px-2 py-1 rounded-md"
+        style={{ left: 'clamp(24px, ' + hint * 100 + '%, 100% - 24px)' }}>{formatDuration(hint * duration)}</span>}
     </div>
     <span>{formatDuration(duration)}</span>
   </div>;
@@ -227,12 +251,12 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
       {track && <motion.div key="player" inert={expanded || searchOpen} initial={{ y: 96, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 120, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 24 }}
         className="mini-player fixed bottom-20 md:bottom-4 left-2 right-2 sm:left-4 sm:right-4 h-20 apple-glass-pill rounded-2xl flex items-center justify-between px-2 sm:px-5 md:px-6 z-50 select-none"
-        onTouchStart={e => { startY.current = (e.target as HTMLElement).closest('button,input') ? null : e.touches[0].clientY; }}
+        onTouchStart={e => { startY.current = (e.target as HTMLElement).closest('button,input,.mobile-seek') ? null : e.touches[0].clientY; }}
         onTouchEnd={e => { if (startY.current !== null && e.changedTouches[0].clientY - startY.current > 65) stop(); }}>
-        <MobileProgress />
+        <Timeline compact key={track.id} />
         <div className="md:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-8 h-1 bg-white/25 rounded-full" />
         <div className="flex items-center min-w-0 flex-1 md:flex-none md:w-1/4 md:min-w-40">
-          <button ref={expandButton} title="Expand player" onClick={() => usePlayerStore.setState({ expanded: true })}
+          <button ref={expandButton} aria-label="Expand player" title="Expand player" onClick={() => usePlayerStore.setState({ expanded: true })}
             className="flex items-center gap-2 sm:gap-3 text-left min-w-0 flex-1">
             <span className="size-10 sm:size-12 rounded-xl shrink-0"><Artwork track={track} /></span>
             <span className="overflow-hidden">
@@ -243,7 +267,7 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
           {heart}
         </div>
         <div className="hidden md:flex flex-col items-center min-w-0 flex-1 max-w-xl px-2">
-          <Transport /><Timeline />
+          <Transport /><Timeline key={track.id} />
         </div>
         <div className="flex items-center md:w-1/4 md:min-w-40 justify-end">
           <div className="flex md:hidden items-center">
@@ -296,7 +320,7 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
               </div>
               {heart}
             </div>
-            <div className="np-time"><Timeline large /></div>
+            <div className="np-time"><Timeline large key={track.id} /></div>
             <div className="np-transport"><Transport large /></div>
             <div className="np-tools">{tools(true)}<TrackMenu key={track.id} track={track} /></div>
           </div>
