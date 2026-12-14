@@ -9,7 +9,6 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.Map;
 
 @Component
@@ -40,31 +39,32 @@ public class JwtUtil {
         this.refreshExpiration = refreshExpiration;
     }
 
-    public String accessSubject(String token) {
-        return subject(token, "access");
+    public long accessSeconds() { return accessExpiration / 1000; }
+    public long refreshSeconds() { return refreshExpiration / 1000; }
+
+    public String accessSubject(String token, String account) {
+        if (account == null) return null;
+        return subject(token, "access", account);
     }
 
     public String refreshSubject(String token) {
-        return subject(token, "refresh");
+        return subject(token, "refresh", null);
     }
 
-    private String subject(String token, String expectedType) {
+    private String subject(String token, String expectedType, String account) {
         if (token == null || token.isBlank()) return null;
         try {
             Claims claims = parser.parseSignedClaims(token).getPayload();
             if (!expectedType.equals(claims.get("type")) || claims.getExpiration() == null) return null;
+            if (account != null && !account.equals(String.valueOf(claims.get("userId")))) return null;
             return claims.getSubject();
         } catch (JwtException | IllegalArgumentException invalid) {
             return null;
         }
     }
 
-    public String generateAccessToken(String email, Long userId, String username) {
-        Map<String, Object> claims = new HashMap<>();
-        claims.put("type", "access");
-        claims.put("userId", userId);
-        claims.put("username", username);
-        return createToken(claims, email, accessExpiration);
+    public String generateAccessToken(String email, Long userId) {
+        return createToken(Map.of("type", "access", "userId", userId), email, accessExpiration);
     }
 
     public String generateRefreshToken(String email) {

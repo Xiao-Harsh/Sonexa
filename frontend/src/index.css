@@ -107,19 +107,22 @@ body {
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
-  background: transparent;
+  --played: #fff;
+  --rail: #ffffff30;
+  background: linear-gradient(var(--played),var(--played)) left center / 0 4px no-repeat,
+    linear-gradient(var(--rail),var(--rail)) left center / 100% 4px no-repeat;
   outline: none;
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
-  background: rgba(255, 255, 255, 0.12);
+  background: transparent;
   border-radius: 9999px;
   transition: background 0.15s ease;
 }
 
-input[type="range"]:hover::-webkit-slider-runnable-track {
-  background: rgba(255, 255, 255, 0.25);
+input[type="range"]:hover {
+  --rail: #ffffff45;
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -142,7 +145,7 @@ input[type="range"]::-webkit-slider-thumb:hover {
 /* Firefox Support */
 input[type="range"]::-moz-range-track {
   height: 4px;
-  background: rgba(255, 255, 255, 0.12);
+  background: transparent;
   border-radius: 9999px;
 }
 
@@ -176,6 +179,7 @@ input[type="range"]::-moz-range-thumb {
   .eyebrow { @apply uppercase tracking-widest font-bold text-[11px] text-neutral-400; }
 }
 button { cursor: pointer; }
+button, a { touch-action: manipulation; }
 button:disabled { cursor: default; opacity: .45; }
 input, textarea, select, [contenteditable] { outline: none; }
 input:focus, input:focus-visible,
@@ -322,11 +326,9 @@ main img, .mini-player img { animation: art-enter .25s ease; }
 .np-song svg { width: 24px; height: 24px; }
 .np-song button { border: 1px solid #ffffff24; width: 48px; height: 48px; }
 .np-time > div { color: #ffffffb8; gap: 4px; }
-.np-time input {
-  appearance: none;
+.np-time input[type="range"] {
+  --played: var(--accent);
   height: 24px;
-  background: linear-gradient(var(--accent),var(--accent)) left center / 0 4px no-repeat,
-    linear-gradient(#ffffff38,#ffffff38) left center / 100% 4px no-repeat;
 }
 .np-time input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); }
 .np-time input::-moz-range-thumb { border: 0; background: var(--accent); }
@@ -384,7 +386,7 @@ main img, .mini-player img { animation: art-enter .25s ease; }
     height: calc(4rem + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
   }
-  main { padding-bottom: calc(11rem + env(safe-area-inset-bottom)) !important; }
+  main:not(.auth-wrap) { padding-bottom: calc(11rem + env(safe-area-inset-bottom)) !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {

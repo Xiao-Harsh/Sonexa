@@ -71,8 +71,9 @@ public class SecurityConfig {
                 .filter(origin -> !origin.isEmpty() && !origin.contains("*"))
                 .distinct().toList());
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "Cache-Control"));
+        configuration.setAllowedHeaders(Arrays.asList("X-Sonexa", "X-Sonexa-Account", "Content-Type", "Cache-Control"));
         configuration.setAllowCredentials(true);
+        configuration.setMaxAge(600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

@@ -43,7 +43,7 @@ public class LibraryController {
     private User getCurrentUser() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
         return userRepository.findByEmail(email)
-                .orElseThrow(() -> new java.util.NoSuchElementException("User not found: " + email));
+                .orElseThrow(() -> new java.util.NoSuchElementException("User not found"));
     }
 
     private Map<String, Object> buildSuccessResponse(Object data) {
@@ -66,7 +66,7 @@ public class LibraryController {
     public ResponseEntity<Map<String, Object>> addFavorite(@Valid @RequestBody TrackRequest request) {
         User user = getCurrentUser();
         if (favoriteRepository.existsByUserAndAudiusTrackId(user, request.getAudiusTrackId())) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "error", Map.of("message", "Track already favorited")));
+            return ResponseEntity.ok(buildSuccessResponse("Track already favorited"));
         }
 
         Favorite favorite = new Favorite();
@@ -122,7 +122,7 @@ public class LibraryController {
         User user = getCurrentUser();
         Playlist playlist = playlistRepository.findForUpdateByIdAndUser(id, user)
                 .orElseThrow(() -> new java.util.NoSuchElementException("Playlist not found"));
-        playlist.getTracks().size();
+        org.hibernate.Hibernate.initialize(playlist.getTracks());
         playlist.setName(request.getName());
         Playlist saved = playlistRepository.save(playlist);
         return ResponseEntity.ok(buildSuccessResponse(saved));

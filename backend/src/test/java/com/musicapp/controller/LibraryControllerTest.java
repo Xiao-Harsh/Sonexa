@@ -70,10 +70,10 @@ public class LibraryControllerTest {
         }
         when(playlistRepository.findForUpdateByIdAndUser(2L, mockUser)).thenReturn(Optional.of(playlist));
         String url = "/api/library/playlists/2/order";
-        mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put(url).header("X-Sonexa", "1").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(List.of("b", "b"))))
                 .andExpect(status().isConflict());
-        mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(put(url).header("X-Sonexa", "1").contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(List.of("b", "a"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.tracks[0].audiusTrackId").value("b"))
@@ -121,7 +121,7 @@ public class LibraryControllerTest {
         when(favoriteRepository.existsByUserAndAudiusTrackId(mockUser, "track1")).thenReturn(false);
         when(favoriteRepository.save(any(Favorite.class))).thenAnswer(i -> i.getArgument(0));
 
-        mockMvc.perform(post("/api/library/favorites")
+        mockMvc.perform(post("/api/library/favorites").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -133,7 +133,7 @@ public class LibraryControllerTest {
     @Test
     @WithMockUser(username = "test@example.com")
     public void testDeleteFavorite() throws Exception {
-        mockMvc.perform(delete("/api/library/favorites/track1"))
+        mockMvc.perform(delete("/api/library/favorites/track1").header("X-Sonexa", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true));
     }
@@ -150,7 +150,7 @@ public class LibraryControllerTest {
             return p;
         });
 
-        mockMvc.perform(post("/api/library/playlists")
+        mockMvc.perform(post("/api/library/playlists").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -164,7 +164,7 @@ public class LibraryControllerTest {
         PlaylistRequest request = new PlaylistRequest();
         request.setName(""); // Blank
 
-        mockMvc.perform(post("/api/library/playlists")
+        mockMvc.perform(post("/api/library/playlists").header("X-Sonexa", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -193,7 +193,7 @@ public class LibraryControllerTest {
                 .thenReturn(Optional.empty());
         when(listeningHistoryRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
-        mockMvc.perform(post("/api/library/history")
+        mockMvc.perform(post("/api/library/history").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

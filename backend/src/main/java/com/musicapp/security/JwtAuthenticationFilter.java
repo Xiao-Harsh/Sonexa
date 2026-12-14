@@ -32,10 +32,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain) throws ServletException, IOException {
 
-        final String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")
-                && SecurityContextHolder.getContext().getAuthentication() == null) {
-            String email = jwtUtil.accessSubject(authHeader.substring(7));
+        // Unsafe requests require a non-simple header. Spring CORS restricts preflights to approved origins.
+        if (!java.util.Set.of("GET", "HEAD", "OPTIONS").contains(request.getMethod())
+                && !"1".equals(request.getHeader("X-Sonexa"))) {
+            response.setStatus(403);
+            return;
+        }
+        String token = null;
+        if (request.getCookies() != null) {
+            for (var cookie : request.getCookies()) {
+                if ("accessToken".equals(cookie.getName())) token = cookie.getValue();
+            }
+        }
+        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            String email = jwtUtil.accessSubject(token, request.getHeader("X-Sonexa-Account"));
             if (email != null) {
                 UserDetails userDetails;
                 try {
@@ -49,6 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         null,
                         userDetails.getAuthorities()
                 );
+                authToken.eraseCredentials();
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authToken);
             }

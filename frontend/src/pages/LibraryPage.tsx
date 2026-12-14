@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Heart, ListMusic, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Heart, ListMusic, Plus, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useLibraryStore, type Playlist } from '../store/libraryStore';
 import { usePlayerStore } from '../store/playerStore';
@@ -41,12 +41,15 @@ export function LibraryPage() {
       {!likes && <button className="pill sm:ml-auto" onClick={() => setParams({ tab: 'playlists', new: '1' }, { replace: true })}><Plus size={14} />Create Playlist</button>}
     </div>
     <div className="flex gap-2 flex-wrap">
-      <input className="field min-w-0 flex-1" aria-label="Filter library" placeholder={likes ? 'Find a song or artist' : 'Find a playlist'}
+      <input className="field min-w-0 flex-1 basis-44" aria-label="Filter library" placeholder={likes ? 'Find a song or artist' : 'Find a playlist'}
         value={filter} onChange={e => setFilter(e.target.value)} />
-      <select className="field" aria-label="Sort library" value={sort} onChange={e => setSort(e.target.value)}>
-        <option value="recent">Recently added</option><option value="title">Title</option>
-        {likes && <option value="artist">Artist</option>}
-      </select>
+      <div className="relative">
+        <select className="field h-full appearance-none pl-4 pr-10 cursor-pointer" aria-label="Sort library" value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="recent">Recently added</option><option value="title">Title</option>
+          {likes && <option value="artist">Artist</option>}
+        </select>
+        <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2" />
+      </div>
       {likes && <PlayActions tracks={songs} />}
     </div>
     {pendingRequests > 0 ? <Skeletons /> : term && !(likes ? songs : lists).length ?

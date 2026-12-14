@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { usePlayerStore } from '../store/playerStore';
-import { toggleLike } from '../store/libraryStore';
+import { useFavoriteAction } from './useFavoriteAction';
 
 export function useKeyboardControls() {
+  const toggleLike = useFavoriteAction();
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
       if (event.key.toLowerCase() === 'q' && !event.repeat && !event.ctrlKey && !event.metaKey &&
@@ -43,5 +44,5 @@ export function useKeyboardControls() {
     }
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, []);
+  }, [toggleLike]);
 }

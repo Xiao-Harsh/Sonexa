@@ -26,17 +26,23 @@ export function AuthPage({ signup = false }: { signup?: boolean }) {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (isLoading || success) return;
     setError('');
-    setSuccess(false);
-    if (!email || !password || (signup && !username)) return setError('Please fill in all fields');
-    if (signup && username.length < 3) return setError('Username must be at least 3 characters');
+    const address = email.trim();
+    const name = username.trim();
+    if (!address || !password.trim() || (signup && !name)) return setError('Please fill in all fields');
+    if (signup && (name.length < 3 || name.length > 50)) return setError('Username must be between 3 and 50 characters');
+    if (signup && address.length > 100) return setError('Email address must be 100 characters or fewer');
     if (signup && password.length < 6) return setError('Password must be at least 6 characters');
+    if (signup && new TextEncoder().encode(password).length > 72) {
+      return setError('Password exceeds 72 bytes. Shorten it or use fewer multibyte characters.');
+    }
     try {
       if (signup) {
-        await register(email, username, password);
+        await register(address, name, password);
         setSuccess(true);
       } else {
-        await login(email, password);
+        await login(address, password);
         const target = state?.returnTo;
         if (state?.fromHome) back();
         else navigate(typeof target === 'string' && /^\/(?:library|profile|playlist\/\d+)(?:[?#]|$)/.test(target)

@@ -1,4 +1,5 @@
 import { useMediaControls } from '../../hooks/useMediaControls';
+import { apiBaseUrl } from '../../api/baseUrl';
 import { useEffect, useRef } from 'react';
 import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
@@ -9,10 +10,9 @@ import { playbackFailure, useToastStore } from '../../store/toastStore';
 const getStreamCandidates = (track: Track): string[] => {
   const id = encodeURIComponent(track.id);
   const candidates: string[] = [];
-  const baseURL = import.meta.env.VITE_API_URL || 'http://localhost:8080/api';
 
   // 1. Backend stream route (with fallback to healthy node)
-  candidates.push(`${baseURL}/music/track/${id}/stream`);
+  candidates.push(`${apiBaseUrl}/music/track/${id}/stream`);
 
   // 2. Direct Audius official stream redirect
   candidates.push(`https://api.audius.co/v1/tracks/${id}/stream?app_name=MyWebMusicPlayer`);

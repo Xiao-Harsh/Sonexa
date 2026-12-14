@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Check, Ellipsis, Heart, Link2, ListEnd, ListPlus, ListStart, Music, Play, Shuffle, UserRound, X } from 'lucide-react';
 import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
-import { useLibraryStore, toggleLike } from '../../store/libraryStore';
+import { useLibraryStore, toggleLike, isFavorite } from '../../store/libraryStore';
 import { useAuthStore } from '../../store/authStore';
 
 export function Sheet({ title, close, children, drawer = false }: { title: string; close: () => void; children: ReactNode; drawer?: boolean }) {
@@ -80,7 +80,7 @@ function PlaylistPicker({ track, close }: { track: Track; close: () => void }) {
 export function TrackMenu({ track, children }: { track: Track; children?: ReactNode }) {
   const [view, setView] = useState<'actions' | 'save' | 'copy' | null>(null);
   const navigate = useSiteNavigate();
-  const liked = useLibraryStore(state => state.favorites.some(t => t.id === track.id));
+  const liked = useLibraryStore(state => isFavorite(state.favorites, track.id));
   const active = usePlayerStore(s => s.queue[s.currentTrackIndex]?.id === track.id);
   const close = () => setView(null);
   const link = '/track/' + encodeURIComponent(track.id);

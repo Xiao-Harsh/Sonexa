@@ -1,15 +1,27 @@
+import { useFavoriteAction } from '../../hooks/useFavoriteAction';
 import { musicApi, type Track } from '../../api/musicApi';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, AudioLines, Music, GripVertical, Heart, ListMusic, Loader2, Pause, Play, Repeat, Repeat1, RotateCcw, Shuffle, SkipBack, SkipForward, Timer, X } from 'lucide-react';
 import { usePlayerStore } from '../../store/playerStore';
-import { useLibraryStore, toggleLike } from '../../store/libraryStore';
+import { useLibraryStore, isFavorite } from '../../store/libraryStore';
 import { formatDuration } from '../../utils/formatDuration';
 import { Artist, Artwork, PlayingMark, Sheet, TrackMenu } from './TrackActions';
 
 const player = usePlayerStore.getState;
 const closePanel = () => usePlayerStore.setState({ panel: null });
 const collapse = () => usePlayerStore.setState({ expanded: false });
+
+function progress(time: number, duration: number) {
+  return duration > 0 ? Math.max(0, Math.min(time / duration, 1)) : 0;
+}
+
+function MobileProgress() {
+  const fraction = usePlayerStore(s => progress(s.currentTime, s.duration));
+  return <div aria-hidden="true" className="md:hidden absolute bottom-1.5 inset-x-4 h-0.5 rounded-full overflow-hidden bg-white/20 pointer-events-none">
+    <div className="h-full origin-left bg-white" style={{ transform: 'scaleX(' + fraction + ')' }} />
+  </div>;
+}
 
 function Timeline({ large = false }: { large?: boolean }) {
   const time = usePlayerStore(s => s.currentTime);
@@ -29,7 +41,7 @@ function Timeline({ large = false }: { large?: boolean }) {
         }}
         onPointerLeave={() => setPreview(null)}
         onChange={e => player().seekTo(Number(e.target.value))}
-        style={large ? { backgroundSize: (duration ? time / duration * 100 : 0) + '% 4px, 100% 4px' } : undefined}
+        style={{ backgroundSize: progress(time, duration) * 100 + '% 4px, 100% 4px' }}
         className="w-full h-4 cursor-pointer accent-white" />
       {preview !== null && <span className="absolute pointer-events-none bottom-6 -translate-x-1/2 bg-neutral-800 text-white px-2 py-1 rounded-md"
         style={{ left: preview * 100 + '%' }}>{formatDuration(preview * duration)}</span>}
@@ -183,7 +195,8 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
   const expanded = usePlayerStore(s => s.expanded);
   const panel = usePlayerStore(s => s.panel);
   const timer = usePlayerStore(s => s.sleepUntil !== null);
-  const liked = useLibraryStore(s => s.favorites.some(t => t.id === track?.id));
+  const toggleLike = useFavoriteAction();
+  const liked = useLibraryStore(s => isFavorite(s.favorites, track?.id));
   const playing = usePlayerStore(s => s.isPlaying);
   const buffering = usePlayerStore(s => s.buffering);
   const failed = usePlayerStore(s => s.failed);
@@ -202,7 +215,7 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
     player().stopAndClose();
   }
   const MobileIcon = failed ? RotateCcw : buffering && playing ? Loader2 : playing ? Pause : Play;
-  const heart = track && <button className="icon-btn" title={liked ? 'Unlike' : 'Like'} onClick={() => toggleLike(track)}>
+  const heart = track && <button className="icon-btn" aria-pressed={liked} title={liked ? 'Unlike' : 'Like'} onClick={() => toggleLike(track)}>
     <Heart size={17} className={liked ? 'fill-rose-500 text-rose-500' : ''} />
   </button>;
   const tools = (labels = false) => <>
@@ -216,6 +229,7 @@ export function PlayerBar({ searchOpen }: { searchOpen: boolean }) {
         className="mini-player fixed bottom-20 md:bottom-4 left-2 right-2 sm:left-4 sm:right-4 h-20 apple-glass-pill rounded-2xl flex items-center justify-between px-2 sm:px-5 md:px-6 z-50 select-none"
         onTouchStart={e => { startY.current = (e.target as HTMLElement).closest('button,input') ? null : e.touches[0].clientY; }}
         onTouchEnd={e => { if (startY.current !== null && e.changedTouches[0].clientY - startY.current > 65) stop(); }}>
+        <MobileProgress />
         <div className="md:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-8 h-1 bg-white/25 rounded-full" />
         <div className="flex items-center min-w-0 flex-1 md:flex-none md:w-1/4 md:min-w-40">
           <button ref={expandButton} title="Expand player" onClick={() => usePlayerStore.setState({ expanded: true })}

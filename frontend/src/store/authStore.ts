@@ -3,6 +3,16 @@ import { useToastStore } from './toastStore';
 import { usePlayerStore } from './playerStore';
 import axiosClient from '../api/axiosClient';
 
+// Axios errors include request bodies. Only pass the public message to the form.
+function authError(error: unknown, fallback: string) {
+  const err = error as { code?: string; response?: { status: number; data?: { error?: { message?: string } } } };
+  if (err.code === 'ERR_NETWORK') return new Error('Unable to reach Sonexa. Check your connection and try again.');
+  if (err.code === 'ECONNABORTED') return new Error('Sonexa took too long to respond. Please try again.');
+  if (err.response?.status === 403) return new Error('Request blocked. Refresh the page and try again.');
+  const message = err.response?.data?.error?.message;
+  return new Error(typeof message === 'string' && message ? message : fallback);
+}
+
 interface User {
   id: number;
   email: string;
@@ -12,7 +22,6 @@ interface User {
 
 interface AuthState {
   user: User | null;
-  accessToken: string | null;
   isAuthenticated: boolean;
   checkedSession: boolean;
   isLoading: boolean;
@@ -23,7 +32,7 @@ interface AuthState {
   updateAvatar: (avatar: string) => void;
 }
 
-const signedOut = { user: null, accessToken: null, isAuthenticated: false };
+const signedOut = { user: null, isAuthenticated: false };
 let refreshing: Promise<boolean> | null = null;
 let sessionVersion = 0;
 
@@ -32,19 +41,18 @@ function invalidateRefresh() {
   refreshing = null;
 }
 
-function sessionData({ user, accessToken }: { user: User; accessToken: string }) {
+function sessionData({ user }: { user: User }) {
   let avatar = 'mascot1';
   try {
     avatar = localStorage.getItem(`sonexa:avatar:${user.username}`) || avatar;
   } catch {
     // Storage may be unavailable in private browsing.
   }
-  return { user: { ...user, avatar }, accessToken, isAuthenticated: true };
+  return { user: { ...user, avatar }, isAuthenticated: true };
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
-  accessToken: null,
   isAuthenticated: false,
   isLoading: false,
   checkedSession: false,
@@ -61,8 +69,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     } catch (error) {
       set({ isLoading: false });
-      const err = error as { response?: { data?: { error?: { message?: string } } }; message?: string };
-      throw new Error(err.response?.data?.error?.message || err.message || 'Login failed', { cause: error });
+      throw authError(error, 'Login failed');
     }
   },
 
@@ -76,8 +83,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     } catch (error) {
       set({ isLoading: false });
-      const err = error as { response?: { data?: { error?: { message?: string } } }; message?: string };
-      throw new Error(err.response?.data?.error?.message || err.message || 'Registration failed', { cause: error });
+      throw authError(error, 'Registration failed');
     }
   },
 
@@ -85,11 +91,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     invalidateRefresh();
     usePlayerStore.getState().stopAndClose();
     useToastStore.getState().dismiss();
-    set({ isLoading: true });
+    set({ ...signedOut, isLoading: true, checkedSession: true });
     try {
       await axiosClient.post('/auth/logout');
-    } catch (error) {
-      console.error('Logout error on backend:', error);
+    } catch {
+      // Still clear local state if the server is unavailable.
     } finally {
       set({ ...signedOut, isLoading: false, checkedSession: true });
     }

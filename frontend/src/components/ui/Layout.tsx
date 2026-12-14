@@ -2,7 +2,7 @@ import { useSiteNavigate, isCurrentRoute, skipCurrentLink } from '../../hooks/us
 import { Artist, TrackMenu } from '../music/TrackActions';
 import { PlaylistCover } from '../music/PlaylistTools';
 import React, { useState, useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import {
   Home,
@@ -30,6 +30,9 @@ import { AvatarRenderer } from '../../utils/avatars';
 export const Layout: React.FC = () => {
   useKeyboardControls();
   const location = useLocation();
+  const inLibrary = location.pathname.replace(/\/+$/, '') === '/library';
+  const favoritesActive = inLibrary && new URLSearchParams(location.search).get('tab') === 'likes';
+  const libraryActive = inLibrary && !favoritesActive;
   const expanded = usePlayerStore(state => state.expanded);
   const [offline, setOffline] = useState(!navigator.onLine);
   const scrollRef = React.useRef<HTMLElement>(null);
@@ -194,11 +197,11 @@ export const Layout: React.FC = () => {
               Explore
             </NavLink>
 
-            <NavLink
+            <Link
               to="/library"
+              aria-current={libraryActive ? 'page' : undefined}
               onClick={skipCurrentLink}
-              className={({ isActive }) =>
-                `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
+              className={`flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${libraryActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
                   : 'text-neutral-400 hover:bg-neutral-850 hover:text-white border border-transparent'
                 }`
@@ -206,7 +209,7 @@ export const Layout: React.FC = () => {
             >
               <Library className="w-4 h-4" />
               Library
-            </NavLink>
+            </Link>
 
             <button
               type="button"
@@ -217,11 +220,11 @@ export const Layout: React.FC = () => {
               Random Songs
             </button>
 
-            <NavLink
-              to="/library"
+            <Link
+              to="/library?tab=likes"
+              aria-current={favoritesActive ? 'page' : undefined}
               onClick={skipCurrentLink}
-              className={({ isActive }) =>
-                `flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${isActive
+              className={`flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold tracking-wide transition-all ${favoritesActive
                   ? 'bg-neutral-800/80 border border-white/10 text-white shadow-sm'
                   : 'text-neutral-400 hover:bg-neutral-850 hover:text-white border border-transparent'
                 }`
@@ -229,7 +232,7 @@ export const Layout: React.FC = () => {
             >
               <Heart className="w-4 h-4 text-rose-500 fill-rose-500/20" />
               Favorites
-            </NavLink>
+            </Link>
           </nav>
 
           {/* PLAYLISTS SECTION */}
@@ -284,7 +287,7 @@ export const Layout: React.FC = () => {
       </aside>
 
       {/* CENTER & RIGHT CONTAINER */}
-      <div className="flex-1 flex flex-col overflow-hidden relative z-10">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
         {/* TOP HEADER - Mobile Fixed Floating Pill & Desktop Glass Header */}
         <header inert={expanded || isSearchOpen} className="shrink-0 z-40 transition-all md:relative fixed top-0 left-0 right-0">
           {/* MOBILE VIEW (< md): Floating Pill Navbar pinned at top */}
@@ -399,7 +402,7 @@ export const Layout: React.FC = () => {
         {/* MAIN BODY (Center Canvas + Right Sidebar) */}
         <div className="flex-1 flex overflow-hidden">
           {/* MAIN CONTENT AREA */}
-          <main inert={expanded || isSearchOpen} ref={scrollRef} className="flex-1 overflow-y-auto p-3.5 sm:p-6 md:p-8 pt-16 sm:pt-20 md:pt-8 pb-44 sm:pb-36 md:pb-32 overscroll-contain">
+          <main inert={expanded || isSearchOpen} ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto p-3.5 sm:p-6 md:p-8 pt-16 sm:pt-20 md:pt-8 pb-44 sm:pb-36 md:pb-32 overscroll-contain">
             <div className="max-w-[1800px] mx-auto w-full">
               <ErrorBoundary key={location.pathname}>
                 <Outlet />

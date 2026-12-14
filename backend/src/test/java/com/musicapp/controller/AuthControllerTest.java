@@ -50,7 +50,7 @@ public class AuthControllerTest {
         request.setUsername("testuser");
         request.setPassword("password123");
 
-        mockMvc.perform(post("/api/auth/register")
+        mockMvc.perform(post("/api/auth/register").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -65,7 +65,7 @@ public class AuthControllerTest {
         request.setUsername("tu");
         request.setPassword("123");
 
-        mockMvc.perform(post("/api/auth/register")
+        mockMvc.perform(post("/api/auth/register").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -85,12 +85,15 @@ public class AuthControllerTest {
         request.setEmail("login@example.com");
         request.setPassword("password123");
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/auth/login").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.accessToken").exists())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.data.user.passwordHash").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie().httpOnly("accessToken", true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie().secure("accessToken", true))
                 .andExpect(jsonPath("$.data.user.email").value("login@example.com"))
                 .andExpect(header().exists("Set-Cookie"));
     }
@@ -104,7 +107,7 @@ public class AuthControllerTest {
         request.setEmail("nonexistent@example.com");
         request.setPassword("wrongpassword");
 
-        mockMvc.perform(post("/api/auth/login")
+        mockMvc.perform(post("/api/auth/login").header("X-Sonexa", "1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isUnauthorized())
@@ -127,26 +130,29 @@ public class AuthControllerTest {
                 .header("Authorization", "Bearer " + refreshToken))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/api/auth/refresh")
+        mockMvc.perform(post("/api/auth/refresh").header("X-Sonexa", "1")
                 .cookie(cookie))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.accessToken").exists())
+                .andExpect(jsonPath("$.data.accessToken").doesNotExist())
+                .andExpect(jsonPath("$.data.user.passwordHash").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie().httpOnly("accessToken", true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie().secure("accessToken", true))
                 .andExpect(jsonPath("$.data.user.email").value("refresh@example.com"));
     }
 
     @Test
     public void testRefreshTokenMissing() throws Exception {
-        mockMvc.perform(post("/api/auth/refresh"))
+        mockMvc.perform(post("/api/auth/refresh").header("X-Sonexa", "1"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false));
     }
 
     @Test
     void rejectsInvalidRefreshCookies() throws Exception {
-        String access = jwtUtil.generateAccessToken("test@example.com", 1L, "test");
+        String access = jwtUtil.generateAccessToken("test@example.com", 1L);
         for (String token : new String[]{access, "invalid"}) {
-            mockMvc.perform(post("/api/auth/refresh")
+            mockMvc.perform(post("/api/auth/refresh").header("X-Sonexa", "1")
                     .cookie(new jakarta.servlet.http.Cookie("refreshToken", token)))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error.message").value("Invalid or expired refresh token"));
@@ -154,8 +160,28 @@ public class AuthControllerTest {
     }
 
     @Test
+    void accessCookieIsBoundToTheCurrentAccount() throws Exception {
+        User user = new User();
+        user.setEmail("listener@example.com");
+        user.setUsername("listener");
+        user.setPasswordHash(passwordEncoder.encode("sample-password"));
+        userRepository.save(user);
+        var access = new jakarta.servlet.http.Cookie("accessToken",
+                jwtUtil.generateAccessToken(user.getEmail(), user.getId()));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/library/favorites")
+                .cookie(access).header("X-Sonexa-Account", user.getId())).andExpect(status().isOk());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/library/favorites")
+                .cookie(access).header("X-Sonexa-Account", user.getId() + 1)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void rejectsMissingRequestHeader() throws Exception {
+        mockMvc.perform(post("/api/auth/logout")).andExpect(status().isForbidden());
+    }
+
+    @Test
     public void testLogout() throws Exception {
-        mockMvc.perform(post("/api/auth/logout"))
+        mockMvc.perform(post("/api/auth/logout").header("X-Sonexa", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(header().exists("Set-Cookie"));

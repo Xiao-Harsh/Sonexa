@@ -3,7 +3,6 @@ import { useLocation, useNavigate, type NavigateOptions } from 'react-router-dom
 
 function routeKey(url: URL) {
   const path = url.pathname.replace(/\/+$/, '') || '/';
-  if (path === '/library' && url.searchParams.get('tab') === 'likes') url.searchParams.delete('tab');
   url.searchParams.sort();
   return path + '?' + url.searchParams.toString() + url.hash;
 }

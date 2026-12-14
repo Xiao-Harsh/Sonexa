@@ -6,7 +6,9 @@ Sonexa is a full-stack web music streaming application powered by the **Audius M
 
 ## Core Features
 
-* **User Authentication:** Registration, sign-in, silent token refresh, and logout backed by Spring Security 6, BCrypt password hashing, and dual-token JWTs (15-minute access token + 7-day `HttpOnly` refresh cookie).
+* **User Authentication:** Registration, sign-in, silent token refresh, and logout use Spring Security, BCrypt, and two Secure HttpOnly cookies. The access cookie lasts 15 minutes and targets `/api/library`. The refresh cookie lasts 7 days and targets `/api/auth`.
+
+  Deploy the client and API together over HTTPS. Prefer a same-site API with the public `/api` prefix so browser third-party cookie restrictions do not interrupt sign-in. Allow only trusted client origins in `CORS_ALLOWED_ORIGINS`. The client sends credentials, `X-Sonexa: 1` on writes, and `X-Sonexa-Account` with the signed-in account ID on library requests. Proxies must forward these headers and both Set-Cookie responses. Keep request bodies, Cookie and Set-Cookie headers out of logs. Logout clears cookies on the current browser. It does not revoke previously copied tokens before expiry.
 * **Audius Node Failover & Pooling:** `AudiusNodeScheduler` refreshes healthy HTTPS Audius discovery nodes in Redis every 30 minutes and falls back across candidate nodes if a node is unreachable.
 * **Redis Caching:** Caches search results (10 min), trending tracks (15 min), and track metadata (60 min) in Redis while degrading gracefully to live Audius queries if Redis is unavailable.
 * **Persistent Audio Player:** Route-independent playback, expandable Now Playing view, queue management, media session controls, and keyboard shortcuts powered by Zustand and Framer Motion.
@@ -159,7 +161,7 @@ CREATE DATABASE music_player;
 
 | Variable | Required | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `VITE_API_URL` | No | `http://localhost:8080/api` | Backend API base URL baked into the Vite build |
+| `VITE_API_URL` | No | Local development uses `http://localhost:8080/api`. Docker Compose and remote production builds default to `/api`. | Set the HTTPS backend URL including `/api` before building when the frontend host has no API proxy. Never place secrets in Vite variables. |
 
 ---
 

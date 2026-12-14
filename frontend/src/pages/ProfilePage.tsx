@@ -72,7 +72,7 @@ export const ProfilePage: React.FC = () => {
         <AvatarPicker value={currentAvatar} onChange={updateAvatar} />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
+      <div className="grid grid-cols-1 min-[620px]:grid-cols-3 md:grid-cols-1 min-[930px]:grid-cols-3 gap-3 lg:gap-6">
         <div className="bg-[#141414] border border-white/5 rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-lg flex items-center gap-4">
           <div className="p-2.5 sm:p-3 bg-white/5 border border-white/5 text-white rounded-xl shrink-0">
             <FolderHeart className="w-5 h-5 sm:w-6 sm:h-6" />

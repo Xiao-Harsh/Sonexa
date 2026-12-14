@@ -1,15 +1,17 @@
+import { useFavoriteAction } from '../../hooks/useFavoriteAction';
 import type { ReactNode } from 'react';
 import { Heart, Pause, Play } from 'lucide-react';
 import type { Track } from '../../api/musicApi';
 import { usePlayerStore } from '../../store/playerStore';
-import { useLibraryStore, toggleLike } from '../../store/libraryStore';
+import { useLibraryStore, isFavorite } from '../../store/libraryStore';
 import { Artist, Artwork, PlayingMark, TrackMenu } from './TrackActions';
 import { formatDuration } from '../../utils/formatDuration';
 
 export function TrackRow({ track, tracks, children }: { track: Track; tracks: Track[]; children?: ReactNode }) {
   const active = usePlayerStore(state => state.queue[state.currentTrackIndex]?.id === track.id);
   const playing = usePlayerStore(state => state.isPlaying && state.queue[state.currentTrackIndex]?.id === track.id);
-  const liked = useLibraryStore(state => state.favorites.some(item => item.id === track.id));
+  const toggleLike = useFavoriteAction();
+  const liked = useLibraryStore(state => isFavorite(state.favorites, track.id));
   function play() {
     const state = usePlayerStore.getState();
     if (active) state.togglePlay();
@@ -28,7 +30,7 @@ export function TrackRow({ track, tracks, children }: { track: Track; tracks: Tr
     </div>
     <span className="hidden lg:block text-xs text-neutral-400 w-1/6 truncate">{track.genre}</span>
     <span className="text-xs text-neutral-400 tabular-nums">{formatDuration(track.duration)}</span>
-    <button className="icon-btn" onClick={() => toggleLike(track)} title={liked ? 'Unlike' : 'Like'}>
+    <button className="icon-btn" onClick={() => toggleLike(track)} aria-pressed={liked} title={liked ? 'Unlike' : 'Like'}>
       <Heart size={15} className={liked ? 'fill-rose-500 text-rose-500' : ''} />
     </button>
     <TrackMenu track={track}>{children}</TrackMenu>

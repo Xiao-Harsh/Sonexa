@@ -61,6 +61,71 @@ function trackPayload(track: Track): DbTrackPayload {
   };
 }
 
+const idSets = new WeakMap<Track[], Set<string>>();
+export function isFavorite(tracks: Track[], id?: string) {
+  if (!id) return false;
+  let ids = idSets.get(tracks);
+  if (!ids) {
+    ids = new Set(tracks.map(track => track.id));
+    idSets.set(tracks, ids);
+  }
+  return ids.has(id);
+}
+
+const saving = new Map<string, Promise<void>>();
+const changes = new Map<string, number>();
+let revision = 0;
+let loadId = 0;
+
+function saveFavorite(track: Track, liked: boolean) {
+  const store = useLibraryStore;
+  const id = track.id;
+  const previous = store.getState().favorites;
+  const position = previous.findIndex(item => item.id === id);
+  if (liked === (position >= 0)) return Promise.resolve();
+  changes.set(id, ++revision);
+  store.setState({ favorites: liked ? [track, ...previous] : previous.filter(item => item.id !== id) });
+  const pending = saving.get(id);
+  if (pending) return pending;
+
+  async function flush() {
+    let confirmed = !liked;
+    while (saving.get(id) === job) {
+      const desired = isFavorite(store.getState().favorites, id);
+      if (desired === confirmed) break;
+      try {
+        const result = desired
+          ? await axiosClient.post('/library/favorites', trackPayload(track))
+          : await axiosClient.delete('/library/favorites/' + encodeURIComponent(id));
+        if (!result.data?.success) throw new Error('Favourite change rejected');
+        confirmed = desired;
+      } catch (error) {
+        if (saving.get(id) !== job) return;
+        const current = store.getState().favorites;
+        if (isFavorite(current, id) !== confirmed) {
+          const restored = current.filter(item => item.id !== id);
+          if (confirmed) restored.splice(Math.max(0, position), 0, track);
+          store.setState({ favorites: restored });
+        }
+        reportServerFailure(error);
+        break;
+      }
+    }
+    if (saving.get(id) !== job) return;
+    saving.delete(id);
+    changes.set(id, ++revision);
+    if (!confirmed && position >= 0) {
+      store.setState({ undoRemoval: { run: () => {
+        store.setState({ undoRemoval: null });
+        void store.getState().likeTrack(track);
+      } } });
+    }
+  }
+  const job: Promise<void> = Promise.resolve().then(flush);
+  saving.set(id, job);
+  return job;
+}
+
 interface LibraryState {
   favorites: Track[];
   playlists: Playlist[];
@@ -97,48 +162,29 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   undoRemoval: null,
 
   fetchFavorites: async () => {
+    const request = ++loadId;
+    const started = revision;
     set(state => ({ pendingRequests: state.pendingRequests + 1 }));
     try {
       const response = await axiosClient.get('/library/favorites');
       if (response.data && response.data.success) {
-        const mapped = (response.data.data || []).map(mapDbTrackToTrack);
-        set({ favorites: mapped });
+        const mapped: Track[] = (response.data.data || []).map(mapDbTrackToTrack);
+        if (request !== loadId) return;
+        const touched = (t: Track) => saving.has(t.id) || (changes.get(t.id) ?? 0) > started;
+        set({ favorites: [...get().favorites.filter(touched), ...mapped.filter(t => !touched(t))] });
+        changes.clear();
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     } finally {
       set(state => ({ pendingRequests: Math.max(0, state.pendingRequests - 1) }));
     }
   },
 
-  likeTrack: async (track) => {
-    try {
-      const response = await axiosClient.post('/library/favorites', trackPayload(track));
-      if (response.data && response.data.success) {
-        set({ favorites: [track, ...get().favorites.filter(t => t.id !== track.id)] });
-      }
-    } catch (e) {
-      console.error(e);
-      reportServerFailure(e);
-    }
-  },
-
-  unlikeTrack: async (trackId) => {
-    try {
-      const response = await axiosClient.delete(`/library/favorites/${trackId}`);
-      if (response.data && response.data.success) {
-        const removed = get().favorites.find(t => t.id === trackId);
-        if (removed) set({ undoRemoval: { run: () => {
-          set({ undoRemoval: null });
-          if (!get().favorites.some(t => t.id === trackId)) void get().likeTrack(removed);
-        } } });
-        set({ favorites: get().favorites.filter((t) => t.id !== trackId) });
-      }
-    } catch (e) {
-      console.error(e);
-      reportServerFailure(e);
-    }
+  likeTrack: track => saveFavorite(track, true),
+  unlikeTrack: id => {
+    const track = get().favorites.find(item => item.id === id);
+    return track ? saveFavorite(track, false) : Promise.resolve();
   },
 
   fetchPlaylists: async () => {
@@ -149,7 +195,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         set({ playlists: response.data.data || [] });
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     } finally {
       set(state => ({ pendingRequests: Math.max(0, state.pendingRequests - 1) }));
@@ -164,7 +209,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         return response.data.data;
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     }
     return null;
@@ -210,7 +254,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return null;
     } catch (e) {
       if (signal.aborted) return null;
-      console.error(e);
       reportServerFailure(e);
       return null;
     } finally {
@@ -228,7 +271,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         }
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     }
   },
@@ -241,7 +283,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         return true;
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     }
     return false;
@@ -274,7 +315,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         } } });
       }
     } catch (e) {
-      console.error(e);
       reportServerFailure(e);
     }
   },
@@ -283,12 +323,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     try {
       const response = await axiosClient.get('/library/history');
       if (response.data && response.data.success) {
-        const mapped = (response.data.data || []).map(mapDbTrackToTrack);
+        const mapped: Track[] = (response.data.data || []).map(mapDbTrackToTrack);
         set({ history: mapped });
       }
-    } catch (e) {
-      console.error(e);
-    }
+    } catch { /* History is best effort. */ }
   },
 
   logHistory: async (track) => {
@@ -299,11 +337,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         const currentHistory = get().history.filter((t) => t.id !== track.id);
         set({ history: [track, ...currentHistory].slice(0, 10) });
       }
-    } catch (e) {
-      console.error(e);
-    }
+    } catch { /* History is best effort. */ }
   },
 }));
+
+useAuthStore.subscribe((session, previous) => {
+  if (session.user?.id === previous.user?.id) return;
+  saving.clear();
+  changes.clear();
+  loadId++;
+  useLibraryStore.setState(useLibraryStore.getInitialState());
+});
 
 useLibraryStore.subscribe(({ undoRemoval }, previous) => {
   if (!undoRemoval || undoRemoval === previous.undoRemoval) return;
@@ -319,6 +363,6 @@ export function toggleLike(track: Track) {
   if (!useAuthStore.getState().isAuthenticated) {
     return;
   }
-  if (library.favorites.some(item => item.id === track.id)) void library.unlikeTrack(track.id);
+  if (isFavorite(library.favorites, track.id)) void library.unlikeTrack(track.id);
   else void library.likeTrack(track);
 }

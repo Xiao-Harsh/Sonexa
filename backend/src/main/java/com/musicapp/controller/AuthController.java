@@ -87,20 +87,22 @@ public class AuthController {
         User user = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
-        String accessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId(), user.getUsername());
+        String accessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId());
         String refreshToken = jwtUtil.generateRefreshToken(user.getEmail());
 
-        ResponseCookie cookie = ResponseCookie.from("refreshToken", refreshToken)
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .path("/")
-                .maxAge(7 * 24 * 60 * 60)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        cookie(response, "refreshToken", refreshToken, "/api/auth", jwtUtil.refreshSeconds());
+        cookie(response, "accessToken", accessToken, "/api/library", jwtUtil.accessSeconds());
+        cookie(response, "refreshToken", "", "/", 0);
+        return session(user);
+    }
 
+    private void cookie(HttpServletResponse response, String name, String value, String path, long seconds) {
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(name, value)
+                .httpOnly(true).secure(true).sameSite("None").path(path).maxAge(seconds).build().toString());
+    }
+
+    private ResponseEntity<Map<String, Object>> session(User user) {
         Map<String, Object> data = new HashMap<>();
-        data.put("accessToken", accessToken);
         Map<String, Object> userMap = new HashMap<>();
         userMap.put("id", user.getId());
         userMap.put("email", user.getEmail());
@@ -117,7 +119,7 @@ public class AuthController {
 
     @PostMapping("/refresh")
     public ResponseEntity<Map<String, Object>> refresh(
-            HttpServletRequest request) {
+            HttpServletRequest request, HttpServletResponse response) {
 
         String refreshToken = null;
         if (request.getCookies() != null) {
@@ -144,33 +146,17 @@ public class AuthController {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new BadCredentialsException("Invalid refresh token"));
 
-        String newAccessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId(), user.getUsername());
+        String newAccessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId());
 
-        Map<String, Object> data = new HashMap<>();
-        data.put("accessToken", newAccessToken);
-        Map<String, Object> userMap = new HashMap<>();
-        userMap.put("id", user.getId());
-        userMap.put("email", user.getEmail());
-        userMap.put("username", user.getUsername());
-        data.put("user", userMap);
-
-        responseBody.put("success", true);
-        responseBody.put("data", data);
-        responseBody.put("error", null);
-
-        return ResponseEntity.ok(responseBody);
+        cookie(response, "accessToken", newAccessToken, "/api/library", jwtUtil.accessSeconds());
+        return session(user);
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Map<String, Object>> logout(HttpServletResponse response) {
-        ResponseCookie cookie = ResponseCookie.from("refreshToken", "")
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .path("/")
-                .maxAge(0)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        cookie(response, "refreshToken", "", "/api/auth", 0);
+        cookie(response, "refreshToken", "", "/", 0);
+        cookie(response, "accessToken", "", "/api/library", 0);
 
         Map<String, Object> responseBody = new HashMap<>();
         responseBody.put("success", true);
