@@ -12,7 +12,8 @@ const axiosClient = axios.create({
 });
 
 axiosClient.interceptors.request.use(config => {
-  if (config.method !== 'get') config.headers.set('X-Sonexa', '1');
+  const method = (config.method ?? 'get').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') config.headers.set('X-Sonexa', '1');
   if (config.url?.startsWith('/library/')) {
     const { user } = useAuthStore.getState();
     if (!user) throw new axios.CanceledError('Session ended');

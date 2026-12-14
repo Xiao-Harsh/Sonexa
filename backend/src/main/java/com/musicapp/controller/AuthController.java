@@ -19,6 +19,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -44,8 +45,10 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest request) {
         Map<String, Object> response = new HashMap<>();
+        String normalizedEmail = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        String normalizedUsername = request.getUsername().trim();
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             response.put("success", false);
             response.put("data", null);
             Map<String, String> error = new HashMap<>();
@@ -54,7 +57,7 @@ public class AuthController {
             return ResponseEntity.badRequest().body(response);
         }
 
-        if (userRepository.existsByUsername(request.getUsername())) {
+        if (userRepository.existsByUsername(normalizedUsername)) {
             response.put("success", false);
             response.put("data", null);
             Map<String, String> error = new HashMap<>();
@@ -64,8 +67,8 @@ public class AuthController {
         }
 
         User user = new User();
-        user.setEmail(request.getEmail());
-        user.setUsername(request.getUsername());
+        user.setEmail(normalizedEmail);
+        user.setUsername(normalizedUsername);
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         userRepository.save(user);
 
@@ -78,27 +81,51 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(
             @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse response) {
 
+        String email = request.getEmail().trim();
         authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                new UsernamePasswordAuthenticationToken(email, request.getPassword())
         );
 
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
 
         String accessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId());
         String refreshToken = jwtUtil.generateRefreshToken(user.getEmail());
 
-        cookie(response, "refreshToken", refreshToken, "/api/auth", jwtUtil.refreshSeconds());
-        cookie(response, "accessToken", accessToken, "/api/library", jwtUtil.accessSeconds());
-        cookie(response, "refreshToken", "", "/", 0);
+        boolean secure = useSecureCookie(httpRequest);
+        cookie(response, "refreshToken", refreshToken, "/api/auth", jwtUtil.refreshSeconds(), secure);
+        cookie(response, "accessToken", accessToken, "/api/library", jwtUtil.accessSeconds(), secure);
+        cookie(response, "refreshToken", "", "/", 0, secure);
         return session(user);
     }
 
-    private void cookie(HttpServletResponse response, String name, String value, String path, long seconds) {
+    private boolean useSecureCookie(HttpServletRequest request) {
+        if (request.isSecure() || "https".equalsIgnoreCase(request.getHeader("X-Forwarded-Proto"))) {
+            return true;
+        }
+        String origin = request.getHeader("Origin");
+        if (origin != null && origin.regionMatches(true, 0, "http://", 0, 7)) {
+            return false;
+        }
+        String referer = request.getHeader("Referer");
+        if (referer != null && referer.regionMatches(true, 0, "http://", 0, 7)) {
+            return false;
+        }
+        return true;
+    }
+
+    private void cookie(HttpServletResponse response, String name, String value, String path, long seconds, boolean secure) {
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(name, value)
-                .httpOnly(true).secure(true).sameSite("None").path(path).maxAge(seconds).build().toString());
+                .httpOnly(true)
+                .secure(secure)
+                .sameSite(secure ? "None" : "Lax")
+                .path(path)
+                .maxAge(seconds)
+                .build()
+                .toString());
     }
 
     private ResponseEntity<Map<String, Object>> session(User user) {
@@ -143,20 +170,21 @@ public class AuthController {
             return ResponseEntity.status(401).body(responseBody);
         }
 
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmailIgnoreCase(email.trim())
                 .orElseThrow(() -> new BadCredentialsException("Invalid refresh token"));
 
         String newAccessToken = jwtUtil.generateAccessToken(user.getEmail(), user.getId());
 
-        cookie(response, "accessToken", newAccessToken, "/api/library", jwtUtil.accessSeconds());
+        cookie(response, "accessToken", newAccessToken, "/api/library", jwtUtil.accessSeconds(), useSecureCookie(request));
         return session(user);
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Map<String, Object>> logout(HttpServletResponse response) {
-        cookie(response, "refreshToken", "", "/api/auth", 0);
-        cookie(response, "refreshToken", "", "/", 0);
-        cookie(response, "accessToken", "", "/api/library", 0);
+    public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request, HttpServletResponse response) {
+        boolean secure = useSecureCookie(request);
+        cookie(response, "refreshToken", "", "/api/auth", 0, secure);
+        cookie(response, "refreshToken", "", "/", 0, secure);
+        cookie(response, "accessToken", "", "/api/library", 0, secure);
 
         Map<String, Object> responseBody = new HashMap<>();
         responseBody.put("success", true);
