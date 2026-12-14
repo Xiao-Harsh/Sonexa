@@ -50,7 +50,7 @@ public class AuthControllerTest {
         request.setUsername("testuser");
         request.setPassword("password123");
 
-        mockMvc.perform(post("/api/auth/register").header("X-Sonexa", "1")
+        mockMvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -85,7 +85,7 @@ public class AuthControllerTest {
         request.setEmail("login@example.com");
         request.setPassword("password123");
 
-        mockMvc.perform(post("/api/auth/login").header("X-Sonexa", "1")
+        mockMvc.perform(post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

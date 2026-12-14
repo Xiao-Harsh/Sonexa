@@ -13,7 +13,9 @@ const axiosClient = axios.create({
 
 axiosClient.interceptors.request.use(config => {
   const method = (config.method ?? 'get').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') config.headers.set('X-Sonexa', '1');
+  // Login and registration accept JSON without the session-write header.
+  const credentials = method === 'POST' && (config.url === '/auth/register' || config.url === '/auth/login');
+  if (!credentials && method !== 'GET' && method !== 'HEAD') config.headers.set('X-Sonexa', '1');
   if (config.url?.startsWith('/library/')) {
     const { user } = useAuthStore.getState();
     if (!user) throw new axios.CanceledError('Session ended');
